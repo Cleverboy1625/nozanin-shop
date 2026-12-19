@@ -9,18 +9,21 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 
-from app.config import settings
-from bot.bot import bot, dp
+from app.config import is_valid_bot_token, settings
+from app.database import Base, engine
+from bot.bot import bot, dp, setup_bot_commands
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if not settings.BOT_TOKEN:
-        raise RuntimeError("BOT_TOKEN Render environment variables'da berilmagan")
+    Base.metadata.create_all(bind=engine)
+    if not is_valid_bot_token(settings.BOT_TOKEN) or bot is None:
+        raise RuntimeError("BOT_TOKEN Render environment variables'da to'g'ri berilmagan")
 
     # Polling va webhook bir vaqtda ishlamaydi. Oldingi webhook bo'lsa uni
     # o'chirib, yangi deploy'da bot polling orqali update qabul qilishini ta'minlaymiz.
     await bot.delete_webhook(drop_pending_updates=False)
+    await setup_bot_commands(bot)
     polling_task = asyncio.create_task(
         dp.start_polling(bot, handle_signals=False, close_bot_session=False)
     )

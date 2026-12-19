@@ -17,7 +17,9 @@ def list_categories(db: Session = Depends(get_db)):
 def create_category(payload: schemas.CategoryIn, db: Session = Depends(get_db), _admin=Depends(require_admin)):
     if db.query(models.Category).filter((models.Category.slug == payload.slug) | (models.Category.name == payload.name)).first():
         raise HTTPException(409, "Bu kategoriya allaqachon mavjud")
-    category = models.Category(**payload.model_dump())
+    data = payload.model_dump()
+    data["active"] = 1 if payload.active else 0
+    category = models.Category(**data)
     db.add(category)
     db.commit()
     db.refresh(category)
@@ -26,10 +28,22 @@ def create_category(payload: schemas.CategoryIn, db: Session = Depends(get_db), 
 
 @router.patch("/api/categories/{category_id}", response_model=schemas.CategoryOut)
 def update_category(category_id: str, payload: schemas.CategoryIn, db: Session = Depends(get_db), _admin=Depends(require_admin)):
-    category = db.query(models.Category).get(category_id)
+    category = db.get(models.Category, category_id)
     if not category:
         raise HTTPException(404, "Kategoriya topilmadi")
-    for key, value in payload.model_dump().items():
+    conflict = (
+        db.query(models.Category)
+        .filter(
+            models.Category.id != category_id,
+            (models.Category.slug == payload.slug) | (models.Category.name == payload.name),
+        )
+        .first()
+    )
+    if conflict:
+        raise HTTPException(409, "Bu kategoriya nomi yoki slug allaqachon mavjud")
+    data = payload.model_dump()
+    data["active"] = 1 if payload.active else 0
+    for key, value in data.items():
         setattr(category, key, value)
     db.commit()
     db.refresh(category)
@@ -38,7 +52,7 @@ def update_category(category_id: str, payload: schemas.CategoryIn, db: Session =
 
 @router.delete("/api/categories/{category_id}")
 def delete_category(category_id: str, db: Session = Depends(get_db), _admin=Depends(require_admin)):
-    category = db.query(models.Category).get(category_id)
+    category = db.get(models.Category, category_id)
     if not category:
         raise HTTPException(404, "Kategoriya topilmadi")
     category.active = 0
@@ -57,7 +71,9 @@ def upsert_hero(payload: schemas.HeroBannerIn, db: Session = Depends(get_db), _a
     if not hero:
         hero = models.HeroBanner()
         db.add(hero)
-    for key, value in payload.model_dump().items():
+    data = payload.model_dump()
+    data["active"] = 1 if payload.active else 0
+    for key, value in data.items():
         setattr(hero, key, value)
     db.commit()
     db.refresh(hero)

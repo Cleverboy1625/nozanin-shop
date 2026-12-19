@@ -1,19 +1,20 @@
 from datetime import date, datetime
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class VariantIn(BaseModel):
     label: str = Field(min_length=1, max_length=100)
     color: Optional[str] = None
+    image_url: Optional[str] = None
     price: int = Field(gt=0)
+    old_price: Optional[int] = Field(default=None, gt=0)
     stock_qty: int = Field(default=0, ge=0)
 
 
 class VariantOut(VariantIn):
     id: str
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ProductIn(BaseModel):
@@ -22,7 +23,26 @@ class ProductIn(BaseModel):
     emoji: Optional[str] = "👗"
     description: Optional[str] = ""
     image_url: Optional[str] = None
+    seller_id: Optional[str] = None
+    publish_to_channel: bool = True
+    post_style: str = Field(default="sales", pattern="^(sales|premium|minimal)$")
     variants: List[VariantIn]
+
+
+class ProductPostPreviewOut(BaseModel):
+    product_id: str
+    style: str
+    caption: str
+    targets: List[str] = []
+    image_url: Optional[str] = None
+
+
+class ProductPublishOut(BaseModel):
+    ok: bool
+    sent_count: int = 0
+    targets: List[str] = []
+    caption: str = ""
+    errors: List[str] = []
 
 
 class ProductOut(BaseModel):
@@ -32,11 +52,11 @@ class ProductOut(BaseModel):
     emoji: str
     description: str
     image_url: Optional[str]
+    seller_id: Optional[str] = None
     variants: List[VariantOut]
     rating: float = 0
     rating_count: int = 0
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ProductImageIn(BaseModel):
@@ -48,8 +68,7 @@ class ProductImageOut(BaseModel):
     id: str
     url: str
     position: int
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ProductSizeGuideIn(BaseModel):
@@ -67,8 +86,7 @@ class ReviewOut(BaseModel):
     author_name: Optional[str]
     text: str
     created_at: datetime
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class RatingIn(BaseModel):
@@ -85,8 +103,7 @@ class RatingOut(BaseModel):
 class FavoriteOut(BaseModel):
     product: ProductOut
     created_at: datetime
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ProductDetailOut(ProductOut):
@@ -110,6 +127,8 @@ class OrderIn(BaseModel):
     delivery_date: date
     note: Optional[str] = None
     promo_code: Optional[str] = None
+    delivery_latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    delivery_longitude: Optional[float] = Field(default=None, ge=-180, le=180)
     items: List[OrderItemIn]
 
 
@@ -120,8 +139,7 @@ class OrderItemOut(BaseModel):
     color: Optional[str]
     price: int
     qty: int
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class OrderStatusEventOut(BaseModel):
@@ -129,8 +147,7 @@ class OrderStatusEventOut(BaseModel):
     status: str
     note: Optional[str]
     created_at: datetime
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class OrderOut(BaseModel):
@@ -138,7 +155,7 @@ class OrderOut(BaseModel):
     telegram_user_id: int
     customer_name: str
     customer_phone: str
-    customer_address: str
+    customer_address: Optional[str] = None
     delivery_date: date
     note: Optional[str]
     total: int
@@ -148,12 +165,33 @@ class OrderOut(BaseModel):
     status_events: List[OrderStatusEventOut] = []
     promo_code: Optional[str] = None
     discount_amount: int = 0
-    class Config:
-        from_attributes = True
+    seller_id: Optional[str] = None
+    seller_name: Optional[str] = None
+    courier_id: Optional[str] = None
+    courier_name: Optional[str] = None
+    delivery_latitude: Optional[str] = None
+    delivery_longitude: Optional[str] = None
+    model_config = ConfigDict(from_attributes=True)
 
 
 class StatusUpdate(BaseModel):
     status: str  # yangi | tayyor | yolda | yetkazildi | bekor
+
+
+class PromoIn(BaseModel):
+    code: str = Field(min_length=1, max_length=50)
+    discount_type: str = Field(default="percent", pattern="^(percent|fixed)$")
+    discount_value: int = Field(gt=0)
+    min_order_total: int = Field(default=0, ge=0)
+    usage_limit: Optional[int] = Field(default=None, gt=0)
+    active: bool = True
+    expires_at: Optional[datetime] = None
+
+    @model_validator(mode="after")
+    def validate_percent_limit(self):
+        if self.discount_type == "percent" and self.discount_value > 100:
+            raise ValueError("Foizli chegirma 100% dan oshmasligi kerak")
+        return self
 
 
 class PromoValidIn(BaseModel):
@@ -192,6 +230,10 @@ class CartItemIn(BaseModel):
     qty: int = Field(default=1, gt=0)
 
 
+class CartItemUpdateIn(BaseModel):
+    qty: int = Field(gt=0)
+
+
 class CartItemOut(BaseModel):
     id: str
     product_id: str
@@ -199,10 +241,13 @@ class CartItemOut(BaseModel):
     qty: int
     product_name: Optional[str] = None
     variant_label: Optional[str] = None
+    color: Optional[str] = None
+    emoji: Optional[str] = None
+    category: Optional[str] = None
     price: Optional[int] = None
+    max_stock: Optional[int] = None
     image_url: Optional[str] = None
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class NotificationOut(BaseModel):
@@ -213,8 +258,7 @@ class NotificationOut(BaseModel):
     kind: str
     is_read: bool
     created_at: datetime
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class LoyaltyOfferIn(BaseModel):
@@ -231,8 +275,7 @@ class LoyaltyOfferIn(BaseModel):
 class LoyaltyOfferOut(LoyaltyOfferIn):
     id: str
     created_at: datetime
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class StockAlertOut(BaseModel):
@@ -257,11 +300,27 @@ class AdminCheckOut(BaseModel):
     role: Optional[str] = None
     user_id: Optional[int] = None
     full_name: Optional[str] = None
+    is_superadmin: bool = False
+    admin_id: Optional[str] = None
+
 
 class AdminIn(BaseModel):
     telegram_user_id: int = Field(gt=0)
     full_name: Optional[str] = Field(default=None, max_length=200)
-    role: str = Field(default="seller", pattern="^(admin|seller)$")
+    role: str = Field(default="seller", pattern="^(admin|seller|courier)$")
+    daily_order_limit: int = Field(default=0, ge=0)
+    channel_id: Optional[str] = Field(default=None, max_length=255)
+
+
+class ProfileUpdate(BaseModel):
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    daily_order_limit: Optional[int] = Field(default=None, ge=0)
+    orders_enabled: Optional[bool] = None
+    channel_id: Optional[str] = Field(default=None, max_length=255)
 
 
 class AdminOut(BaseModel):
@@ -270,9 +329,15 @@ class AdminOut(BaseModel):
     full_name: Optional[str]
     role: str = "seller"
     protected: bool = False
-
-    class Config:
-        from_attributes = True
+    orders_enabled: bool = True
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    latitude: Optional[str] = None
+    longitude: Optional[str] = None
+    daily_order_limit: int = 0
+    remaining_order_slots: int = 0
+    channel_id: Optional[str] = None
+    model_config = ConfigDict(from_attributes=True)
 
 
 class CategoryIn(BaseModel):
@@ -284,8 +349,7 @@ class CategoryIn(BaseModel):
 
 class CategoryOut(CategoryIn):
     id: str
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class HeroBannerIn(BaseModel):
@@ -299,5 +363,70 @@ class HeroBannerIn(BaseModel):
 
 class HeroBannerOut(HeroBannerIn):
     id: str
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
+
+class StoreSettingsIn(BaseModel):
+    store_name: str = Field(min_length=1, max_length=120)
+    tagline: str = Field(default="", max_length=300)
+    city: str = Field(default="Toshkent", max_length=100)
+    delivery_note: str = Field(default="1 kunda yetkazish", max_length=150)
+    phone: str = Field(default="+998 90 000 00 00", max_length=50)
+    telegram_username: str = Field(default="@Tez_ShopBot", max_length=100)
+    address: str = Field(default="", max_length=500)
+    work_hours: str = Field(default="09:00 – 20:00", max_length=100)
+    delivery_fee: int = Field(default=0, ge=0)
+    free_delivery_from: int = Field(default=0, ge=0)
+    channel_id: str = Field(default="", max_length=255)
+
+
+class StoreSettingsOut(StoreSettingsIn):
+    id: str
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ShopUserProfileIn(BaseModel):
+    first_name: Optional[str] = Field(default=None, max_length=150)
+    language: Optional[str] = Field(default=None, pattern="^(uz|ru)$")
+    phone: Optional[str] = Field(default=None, max_length=50)
+    saved_address: Optional[str] = Field(default=None, max_length=1000)
+    saved_latitude: Optional[float] = Field(default=None, ge=-90, le=90)
+    saved_longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+
+
+class ShopUserOut(BaseModel):
+    id: str
+    telegram_user_id: int
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    username: Optional[str] = None
+    language: str = "uz"
+    phone: Optional[str] = None
+    saved_address: Optional[str] = None
+    saved_latitude: Optional[str] = None
+    saved_longitude: Optional[str] = None
+    orders_count: int = 0
+    total_spent: int = 0
+    created_at: datetime
+    last_seen_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CourierSummaryOut(BaseModel):
+    date: str
+    courier_id: Optional[str] = None
+    courier_name: Optional[str] = None
+    delivered_today_count: int = 0
+    cash_collected_today: int = 0
+    active_assigned_count: int = 0
+    cash_expected_active: int = 0
+
+
+class BroadcastIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    image_url: Optional[str] = Field(default=None, max_length=1000)
+
+
+class BroadcastOut(BaseModel):
+    ok: bool
+    queued_recipients: int

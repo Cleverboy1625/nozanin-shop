@@ -1,9 +1,10 @@
 from sqlalchemy import func
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..deps import get_current_user, require_admin
+from ..report_service import send_abandoned_cart_reminders
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
@@ -12,10 +13,15 @@ EVENT_CART = "add_to_cart"
 
 
 @router.post("/event")
-def track_event(payload: schemas.AnalyticsEventIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+def track_event(
+    payload: schemas.AnalyticsEventIn,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
     if payload.event_type not in {EVENT_VIEW, EVENT_CART}:
         raise HTTPException(400, "Noto'g'ri event turi")
-    if payload.product_id and not db.query(models.Product).get(payload.product_id):
+    if payload.product_id and not db.get(models.Product, payload.product_id):
         raise HTTPException(404, "Mahsulot topilmadi")
     db.add(models.AnalyticsEvent(
         telegram_user_id=user["id"],
@@ -23,12 +29,21 @@ def track_event(payload: schemas.AnalyticsEventIn, db: Session = Depends(get_db)
         product_id=payload.product_id,
     ))
     db.commit()
+    if payload.event_type == EVENT_CART:
+        try:
+            from .orders import _broadcast_notification
+        except Exception:
+            _broadcast_notification = None
+        if _broadcast_notification:
+            background_tasks.add_task(
+                _broadcast_notification,
+                {"type": "cart_add", "data": {"product_id": payload.product_id, "user_id": user["id"]}},
+            )
     return {"ok": True}
 
 
 @router.get("/insights", response_model=schemas.AnalyticsInsightOut)
 def insights(db: Session = Depends(get_db), admin=Depends(require_admin)):
-    # Ko'p ko'rilgan mahsulotlar
     viewed = (
         db.query(
             models.AnalyticsEvent.product_id,
@@ -44,7 +59,6 @@ def insights(db: Session = Depends(get_db), admin=Depends(require_admin)):
     )
     most_viewed = [{"product_id": v[0], "name": v[1], "count": v[2]} for v in viewed]
 
-    # Ko'p savatga qo'shilgan
     carted = (
         db.query(
             models.AnalyticsEvent.product_id,
@@ -60,7 +74,6 @@ def insights(db: Session = Depends(get_db), admin=Depends(require_admin)):
     )
     most_added = [{"product_id": c[0], "name": c[1], "count": c[2]} for c in carted]
 
-    # Ko'p ko'rilgan, lekin sotib olinmagan (abandoned)
     ordered_product_names = {
         oi.product_name
         for o in db.query(models.Order).filter(models.Order.status != "bekor").all()
@@ -86,3 +99,13 @@ def insights(db: Session = Depends(get_db), admin=Depends(require_admin)):
         "total_orders": total_orders,
         "conversion_rate": conversion,
     }
+
+
+@router.post("/remind-abandoned-carts")
+def trigger_abandoned_cart_reminders(
+    idle_minutes: int = 120,
+    db: Session = Depends(get_db),
+    _admin=Depends(require_admin),
+):
+    sent = send_abandoned_cart_reminders(db, idle_minutes=max(0, idle_minutes))
+    return {"ok": True, "reminded_users": sent}

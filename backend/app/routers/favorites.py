@@ -57,7 +57,7 @@ def favorite_ids(db: Session = Depends(get_db), user=Depends(get_current_user)):
 
 @router.post("/{product_id}", status_code=201)
 def add_favorite(product_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    product = db.query(models.Product).get(product_id)
+    product = db.get(models.Product, product_id)
     if not product:
         raise HTTPException(404, "Mahsulot topilmadi")
     existing = (

@@ -3,57 +3,71 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-  <title>Mahliyo Admin</title>
+  <title>Mahliyo Admin Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f5f8; color: #1d1d25; }
-    .wrap { max-width: 1100px; margin: 0 auto; padding: 24px; }
-    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
-    .card { background: white; border-radius: 16px; padding: 18px; box-shadow: 0 6px 20px rgba(0,0,0,.05); margin-bottom: 18px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 16px; }
-    .stat { background: #f5f0ff; border-radius: 12px; padding: 16px; }
-    .stat .num { font-size: 28px; font-weight: 800; color: #5b34d5; }
-    .muted { color: #666b7a; }
-    input, select, button, textarea { font: inherit; }
-    input, textarea, select { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: 10px; margin-top: 8px; }
-    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    button { background: #5b34d5; color: white; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; }
-    .btn-secondary { background: #fff; color: #5b34d5; border: 1px solid #5b34d5; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 10px 8px; border-bottom: 1px solid #eee; text-align: left; }
+    :root { --uzum:#7000FF; --uzum-soft:#F2E8FF; --bg:#F4F5F7; --ink:#1F2026; --muted:#7E818C; --line:#E8EAF0; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Inter', system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+    .topbar { background: #fff; border-bottom: 1px solid var(--line); padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 10; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; }
+    .brand-logo { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg,#7000FF,#9A3BFF); color: #fff; display: grid; place-items: center; font-size: 17px; }
+    .badge { font-size: 11px; font-weight: 700; color: var(--uzum); background: var(--uzum-soft); padding: 3px 9px; border-radius: 999px; }
+    .back { color: var(--uzum); background: var(--uzum-soft); padding: 8px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; text-decoration: none; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 16px 40px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .stat { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+    .stat.primary { background: linear-gradient(135deg,#7000FF,#9538FF); color: #fff; border: 0; }
+    .stat .muted { color: var(--muted); font-size: 12px; font-weight: 600; }
+    .stat.primary .muted { color: rgba(255,255,255,.85); }
+    .stat .num { font-size: 26px; font-weight: 800; color: var(--ink); margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .stat.primary .num { color: #fff; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+    .card h3 { margin: 0 0 12px; font-size: 16px; font-weight: 800; }
+    input, select, button { font: inherit; }
+    input, select { width: 100%; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 11px; background: #fff; }
+    input:focus, select:focus { outline: none; border-color: var(--uzum); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button { background: var(--uzum); color: #fff; border: 0; border-radius: 11px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+    .btn-secondary { background: var(--uzum-soft); color: var(--uzum); }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 11px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+    th { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--uzum-soft); color: var(--uzum); }
   </style>
 </head>
 <body>
+  <div class="topbar">
+    <div class="brand"><div class="brand-logo">M</div><span>Mahliyo Studio</span><span class="badge">Admin</span></div>
+    <a href="/" class="back">← Do‘konga qaytish</a>
+  </div>
   <div class="wrap">
-    <div class="top">
-      <h1>Mahliyo Admin</h1>
-      <a href="/" style="color:#5b34d5;font-weight:700;text-decoration:none;">Back to shop</a>
-    </div>
-
     <div class="grid">
-      <div class="stat"><div class="muted">Today orders</div><div class="num" id="ordersCount">0</div></div>
-      <div class="stat"><div class="muted">Revenue</div><div class="num" id="revenue">0 so'm</div></div>
-      <div class="stat"><div class="muted">Views</div><div class="num" id="views">0</div></div>
-      <div class="stat"><div class="muted">Promo codes</div><div class="num" id="promoCount">0</div></div>
+      <div class="stat primary"><div class="muted">Bugungi tushum</div><div class="num" id="revenue">0 so'm</div></div>
+      <div class="stat"><div class="muted">Bugungi buyurtmalar</div><div class="num" id="ordersCount">0</div></div>
+      <div class="stat"><div class="muted">Jami ko‘rishlar</div><div class="num" id="views">0</div></div>
+      <div class="stat"><div class="muted">Faol promo-kodlar</div><div class="num" id="promoCount">0</div></div>
     </div>
 
     <div class="card">
-      <h3>Add promo</h3>
+      <h3>Yangi promo-kod yaratish</h3>
       <div class="row">
-        <div><input id="promoCode" placeholder="PROMO10" /></div>
-        <div><select id="promoType"><option value="percent">Percent</option><option value="fixed">Fixed</option></select></div>
+        <div><input id="promoCode" placeholder="Masalan: UZUM10" /></div>
+        <div><select id="promoType"><option value="percent">Foiz (%)</option><option value="fixed">Summa (so'm)</option></select></div>
       </div>
-      <div class="row" style="margin-top:12px;">
-        <div><input id="promoValue" type="number" placeholder="10" /></div>
-        <div><input id="promoMin" type="number" placeholder="Min order total" /></div>
+      <div class="row" style="margin-top:10px;">
+        <div><input id="promoValue" type="number" placeholder="Qiymat (masalan: 10)" /></div>
+        <div><input id="promoMin" type="number" placeholder="Min. buyurtma summasi" /></div>
       </div>
       <div style="margin-top:12px;display:flex;gap:8px;">
-        <button id="createPromoBtn">Create promo</button>
-        <button class="btn-secondary" id="refreshBtn">Refresh</button>
+        <button id="createPromoBtn">Promo-kod yaratish</button>
+        <button class="btn-secondary" id="refreshBtn">Yangilash</button>
       </div>
     </div>
 
     <div class="card">
-      <h3>Recent orders</h3>
+      <h3>So‘nggi buyurtmalar</h3>
       <div id="ordersTable"></div>
     </div>
   </div>
@@ -72,14 +86,24 @@
       return res.status === 204 ? null : res.json();
     }
 
-    function money(n) { return Number(n || 0).toLocaleString('ru-RU').replace(/,/g, ' ') + ' so\'m'; }
+    function escapeHtml(val) {
+      return String(val ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function money(n) { return Number(n || 0).toLocaleString('ru-RU').replace(/,/g, ' ') + " so'm"; }
 
     async function loadStats() {
       try {
         const stats = await api('/api/stats/today');
         document.getElementById('ordersCount').textContent = stats.orders_count || 0;
         document.getElementById('revenue').textContent = money(stats.revenue || 0);
-        document.getElementById('views').textContent = stats.report_text ? (stats.report_text.match(/Buyurtmalar soni:/g) || []).length : 0;
+      } catch (e) {
+        console.warn(e);
+      }
+
+      try {
+        const insights = await api('/api/analytics/insights');
+        document.getElementById('views').textContent = insights.total_views || 0;
       } catch (e) {
         console.warn(e);
       }
@@ -93,17 +117,21 @@
 
       try {
         const orders = await api('/api/orders');
-        const rows = orders.slice(0, 10).map(o => `
+        if (!orders.length) {
+          document.getElementById('ordersTable').innerHTML = '<div style="color:var(--muted);padding:16px 0;">Hozircha buyurtmalar yo‘q</div>';
+          return;
+        }
+        const rows = orders.slice(0, 15).map(o => `
           <tr>
-            <td>#${String(o.id).slice(0, 8)}</td>
-            <td>${o.customer_name}</td>
-            <td>${o.total}</td>
-            <td>${o.status}</td>
+            <td><b>#${escapeHtml(String(o.id).slice(0, 8))}</b></td>
+            <td>${escapeHtml(o.customer_name)}</td>
+            <td>${money(o.total)}</td>
+            <td><span class="pill">${escapeHtml(o.status)}</span></td>
           </tr>
         `).join('');
-        document.getElementById('ordersTable').innerHTML = '<table><thead><tr><th>ID</th><th>Name</th><th>Total</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table>';
+        document.getElementById('ordersTable').innerHTML = '<table><thead><tr><th>ID</th><th>Mijoz</th><th>Summa</th><th>Holat</th></tr></thead><tbody>' + rows + '</tbody></table>';
       } catch (e) {
-        document.getElementById('ordersTable').innerHTML = '<div class="muted">Orders unavailable</div>';
+        document.getElementById('ordersTable').innerHTML = '<div style="color:var(--muted);">Buyurtmalarni ko‘rish uchun Telegram ichidan admin sifatida kiring</div>';
       }
     }
 
@@ -117,9 +145,14 @@
         active: true,
         usage_limit: null,
       };
-      if (!payload.code) return alert('Promo code required');
-      await api('/api/promos', { method: 'POST', body: JSON.stringify(payload) });
-      loadStats();
+      if (!payload.code) return alert('Promo kod kiriting');
+      try {
+        await api('/api/promos', { method: 'POST', body: JSON.stringify(payload) });
+        document.getElementById('promoCode').value = '';
+        loadStats();
+      } catch (e) {
+        alert(e.message);
+      }
     };
 
     loadStats();
