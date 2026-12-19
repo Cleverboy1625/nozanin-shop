@@ -20,16 +20,12 @@
     {
       "binding": "DB",
       "database_name": "nozanin-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "52879d3b-7bcf-4333-af58-e1b96ee85e33",
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "IMAGES",
-      "bucket_name": "nozanin-images"
-    }
-  ],
+  // Optional R2 bucket (uncomment after enabling R2 in Cloudflare Dashboard; D1 stores uploads automatically until then)
+  // "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "nozanin-images" }],
   "triggers": {
     "crons": [
       "*/30 * * * *",
@@ -55,6 +51,6 @@
     "CORS_ORIGINS": "*",
     "ADMIN_TELEGRAM_IDS": "5019578020",
     "PRODUCT_CHAT_IDS": "",
-    "WEBAPP_URL": ""
+    "WEBAPP_URL": "https://nozanin-shop.dadaxonovoyatillo01.workers.dev"
   }
 }

@@ -444,9 +444,17 @@ async function downloadTelegramPhotoToR2(env: AppEnv, fileId: string): Promise<s
   const ext = extMatch ? extMatch[0].toLowerCase() : ".jpg";
   const filename = `${crypto.randomUUID().replace(/-/g, "")}${ext}`;
   const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-  await env.IMAGES.put(filename, bytes, {
-    httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" },
-  });
+  if (env.IMAGES) {
+    await env.IMAGES.put(filename, bytes, {
+      httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" },
+    });
+  } else {
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO uploaded_images (filename, content_type, data) VALUES (?, ?, ?)",
+    )
+      .bind(filename, mime, new Uint8Array(bytes))
+      .run();
+  }
   return `/product-images/${filename}`;
 }
 

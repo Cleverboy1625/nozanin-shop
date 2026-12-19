@@ -5,6 +5,7 @@ export interface AppEnv
     Env,
     "TIMEZONE" | "DAILY_REPORT_HOUR" | "DAILY_REPORT_MINUTE" | "CORS_ORIGINS" | "ADMIN_TELEGRAM_IDS" | "PRODUCT_CHAT_IDS" | "WEBAPP_URL"
   > {
+  IMAGES?: R2Bucket;
   TIMEZONE?: string;
   DAILY_REPORT_HOUR?: string;
   DAILY_REPORT_MINUTE?: string;

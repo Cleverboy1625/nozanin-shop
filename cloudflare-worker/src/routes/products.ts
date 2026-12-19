@@ -152,12 +152,23 @@ productsRoutes.post("/upload-image", async (c) => {
 
   const filename = `${crypto.randomUUID().replace(/-/g, "")}${ext}`;
   const bytes = await file.arrayBuffer();
-  await c.env.IMAGES.put(filename, bytes, {
-    httpMetadata: {
-      contentType: mime,
-      cacheControl: "public, max-age=31536000, immutable",
-    },
-  });
+  if (c.env.IMAGES) {
+    await c.env.IMAGES.put(filename, bytes, {
+      httpMetadata: {
+        contentType: mime,
+        cacheControl: "public, max-age=31536000, immutable",
+      },
+    });
+  } else {
+    if (file.size > 1_800_000) {
+      return c.json({ detail: "R2 yoqilmaguncha rasm hajmi 1.8 MB dan oshmasligi kerak" }, 413);
+    }
+    await c.env.DB.prepare(
+      "INSERT OR REPLACE INTO uploaded_images (filename, content_type, data) VALUES (?, ?, ?)",
+    )
+      .bind(filename, mime, new Uint8Array(bytes))
+      .run();
+  }
 
   return c.json({
     ok: true,

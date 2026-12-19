@@ -107,21 +107,37 @@ app.post("/telegram/webhook", async (c) => {
   return c.json({ ok: true });
 });
 
-// Serve uploaded product images from Cloudflare R2, falling back to static ASSETS for seeded images
+// Serve uploaded product images from R2 (if bound) or D1 uploaded_images, falling back to static ASSETS
 app.get("/product-images/:filename", async (c) => {
   const filename = c.req.param("filename");
   if (!filename || filename.includes("..") || filename.includes("/")) {
     return c.json({ detail: "Invalid filename" }, 400);
   }
-  const obj = await c.env.IMAGES.get(filename);
-  if (obj) {
-    const headers = new Headers();
-    obj.writeHttpMetadata(headers);
-    headers.set("etag", obj.httpEtag);
-    if (!headers.has("cache-control")) {
-      headers.set("cache-control", "public, max-age=31536000, immutable");
+  if (c.env.IMAGES) {
+    const obj = await c.env.IMAGES.get(filename);
+    if (obj) {
+      const headers = new Headers();
+      obj.writeHttpMetadata(headers);
+      headers.set("etag", obj.httpEtag);
+      if (!headers.has("cache-control")) {
+        headers.set("cache-control", "public, max-age=31536000, immutable");
+      }
+      return new Response(obj.body, { headers });
     }
-    return new Response(obj.body, { headers });
+  }
+  const dbImg = await c.env.DB.prepare(
+    "SELECT content_type, data FROM uploaded_images WHERE filename = ?",
+  )
+    .bind(filename)
+    .first<{ content_type: string; data: number[] | ArrayBuffer }>();
+  if (dbImg && dbImg.data) {
+    const bytes = dbImg.data instanceof ArrayBuffer ? new Uint8Array(dbImg.data) : new Uint8Array(dbImg.data);
+    return new Response(bytes, {
+      headers: {
+        "Content-Type": dbImg.content_type || "image/jpeg",
+        "Cache-Control": "public, max-age=31536000, immutable",
+      },
+    });
   }
   if (c.env.ASSETS) {
     return c.env.ASSETS.fetch(c.req.raw);
