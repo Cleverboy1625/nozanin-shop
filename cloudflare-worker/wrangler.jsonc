@@ -1,0 +1,60 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "nozanin-shop",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-16",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "../frontend",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*",
+      "/ws/*",
+      "/telegram/*",
+      "/product-images/*",
+      "/healthz"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nozanin-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "IMAGES",
+      "bucket_name": "nozanin-images"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/30 * * * *",
+      "0 16 * * *",
+      "0 7,19 * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "vars": {
+    "TIMEZONE": "Asia/Tashkent",
+    "DAILY_REPORT_HOUR": "21",
+    "DAILY_REPORT_MINUTE": "0",
+    "CORS_ORIGINS": "*",
+    "ADMIN_TELEGRAM_IDS": "5019578020",
+    "PRODUCT_CHAT_IDS": "",
+    "WEBAPP_URL": ""
+  }
+}

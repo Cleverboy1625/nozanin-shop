@@ -107,17 +107,43 @@ jobs:
           "
 
       - name: Check shell scripts syntax
-        run: bash -n run_local.sh scripts/backup_db.sh scripts/restore_db.sh
+        run: bash -n run_local.sh scripts/backup_db.sh scripts/restore_db.sh cloudflare-worker/deploy_cloudflare.sh
 
       - name: Validate docker-compose.yml
         run: |
           cp backend/.env.example backend/.env
           docker compose config --quiet
 
+  cloudflare-worker-qa:
+    name: Cloudflare Workers TypeScript QA (D1 + R2)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare-worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: cloudflare-worker/package-lock.json
+
+      - name: Install Worker dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Workers runtime Vitest suite
+        run: npm test
+
   docker-build:
     name: Docker Image Build Verification
     runs-on: ubuntu-latest
-    needs: [backend-qa, frontend-and-config]
+    needs: [backend-qa, frontend-and-config, cloudflare-worker-qa]
     strategy:
       fail-fast: false
       matrix:
