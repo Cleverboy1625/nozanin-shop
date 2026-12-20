@@ -46,20 +46,29 @@
     </div>
   </div>
 
-  <div class="staff-menu" id="staffMenu" aria-hidden="true">
-    <aside class="staff-drawer" role="menu">
-      <h2>Mahliyo Studio</h2>
-      <div class="role" id="staffRoleLabel"></div>
-      <div id="staffMenuLinks"></div>
-    </aside>
-  </div>
-
   <label class="market-search">
     <span><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
     <input type="search" id="productSearch" placeholder="Mahsulotlar va toifalarni izlash" autocomplete="off">
     <button type="button" class="search-clear" id="clearSearchBtn" aria-label="Tozalash">✕</button>
   </label>
   <div class="search-suggest" id="searchSuggest"></div>
+</div>
+
+<div class="staff-menu" id="staffMenu" aria-hidden="true">
+  <aside class="staff-drawer" role="menu">
+    <div class="drawer-head">
+      <div class="drawer-avatar" id="drawerAvatar">M</div>
+      <div style="min-width:0;flex:1;">
+        <h2 id="drawerTitle">Mahliyo Studio</h2>
+        <div class="role" id="staffRoleLabel">Boshqaruv paneli</div>
+      </div>
+      <button type="button" class="drawer-close" id="closeStaffMenuBtn" aria-label="Yopish">✕</button>
+    </div>
+    <div class="drawer-scroll" id="staffMenuLinks"></div>
+    <div class="drawer-foot">
+      <button type="button" class="uz-gray-btn" id="drawerGoShopBtn">🛍️ Do‘konga qaytish</button>
+    </div>
+  </aside>
 </div>
 
 <div id="customerView"></div>
@@ -212,15 +221,42 @@ function renderSearchSuggest(show){
   if(!box) return;
   if(!show){ box.classList.remove('show'); return; }
   const recent = getRecentSearches();
-  const popCats = categories.slice(0, 5);
+  const popCats = categories.slice(0, 6);
+  const popProds = products.slice(0, 5);
   box.innerHTML = `
     ${recent.length ? `
       <div class="suggest-head"><span>Oxirgi qidiruvlar</span><button type="button" id="clearRecentBtn">Tozalash</button></div>
-      <div class="suggest-chips" style="margin-bottom:${popCats.length?'10px':'0'};">${recent.map(q=>`<button type="button" class="suggest-chip" data-recent-q="${escapeHtml(q)}">🕒 ${escapeHtml(q)}</button>`).join('')}</div>
+      <div class="suggest-chips" style="margin-bottom:14px;">${recent.map(q=>`<button type="button" class="suggest-chip" data-recent-q="${escapeHtml(q)}">🕒 ${escapeHtml(q)}</button>`).join('')}</div>
     ` : ''}
     ${popCats.length ? `
       <div class="suggest-head"><span>Mashhur toifalar</span></div>
-      <div class="suggest-chips">${popCats.map(c=>`<button type="button" class="suggest-chip" data-suggest-cat="${escapeHtml(c.slug)}">${c.icon} ${escapeHtml(c.name)}</button>`).join('')}</div>
+      <div class="suggest-cat-grid" style="margin-bottom:${popProds.length?'14px':'0'};">
+        ${popCats.map(c=>{
+          const cnt = products.filter(p=>p.category===c.slug).length;
+          return `<button type="button" class="suggest-cat-card" data-suggest-cat="${escapeHtml(c.slug)}">
+            <div class="suggest-cat-thumb">${categoryThumbHtml(c.slug, c.icon)}</div>
+            <div style="min-width:0;flex:1;">
+              <div class="suggest-cat-name">${escapeHtml(c.name)}</div>
+              <div class="suggest-cat-cnt">${cnt} ta tovar</div>
+            </div>
+          </button>`;
+        }).join('')}
+      </div>
+    ` : ''}
+    ${popProds.length ? `
+      <div class="suggest-head"><span>Ommabop mahsulotlar</span></div>
+      <div class="suggest-prod-row">
+        ${popProds.map(p=>{
+          const minP = p.variants.length ? Math.min(...p.variants.map(v=>v.price)) : 0;
+          return `<button type="button" class="suggest-prod-chip" data-suggest-prod="${p.id}">
+            ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="">` : `<div style="width:36px;height:44px;border-radius:8px;background:var(--surface-2);display:grid;place-items:center;font-size:20px;flex-shrink:0;">${p.emoji}</div>`}
+            <div style="min-width:0;flex:1;">
+              <b>${escapeHtml(p.name)}</b>
+              <span>${money(minP)}</span>
+            </div>
+          </button>`;
+        }).join('')}
+      </div>
     ` : ''}
   `;
   box.classList.add('show');
@@ -229,6 +265,7 @@ function renderSearchSuggest(show){
   box.querySelectorAll('[data-recent-q]').forEach(btn=>{
     btn.onclick = ()=>{
       const q = btn.dataset.recentQ;
+      pushNav();
       searchQuery = q;
       const inp = document.getElementById('productSearch');
       if(inp) inp.value = q;
@@ -242,11 +279,18 @@ function renderSearchSuggest(show){
   });
   box.querySelectorAll('[data-suggest-cat]').forEach(btn=>{
     btn.onclick = ()=>{
+      pushNav();
       activeCategory = btn.dataset.suggestCat;
       marketTab = 'catalog';
       renderSearchSuggest(false);
       renderCustomer();
       updateMarketNav();
+    };
+  });
+  box.querySelectorAll('[data-suggest-prod]').forEach(btn=>{
+    btn.onclick = ()=>{
+      renderSearchSuggest(false);
+      openProduct(btn.dataset.suggestProd);
     };
   });
 }
@@ -645,27 +689,92 @@ function render(){
   updateBackButtons();
 }
 
+function openStaffMenu(){
+  renderStaffMenu();
+  const menu = document.getElementById('staffMenu');
+  if(!menu) return;
+  menu.classList.add('show');
+  menu.setAttribute('aria-hidden', 'false');
+  updateBackButtons();
+}
+
 function renderStaffMenu(){
   const menuLinks = document.getElementById('staffMenuLinks');
   if(!menuLinks) return;
-  const links = [{key:'shop', icon:'🛍️', label:"Do'kon"}];
-  if(isAdmin) links.push({key:'dashboard', icon:'◈', label:'Admin panel'});
-  links.push({key:'mahsulot', icon:'📦', label:'Mahsulotlar'}, {key:'buyurtma', icon:'🧾', label:'Buyurtmalar'}, {key:'profile', icon:'👤', label:'Profil'});
-  if(isAdmin) links.push({key:'statistika', icon:'📊', label:'Statistika'}, {key:'tahlil', icon:'📈', label:'Tahlil'}, {key:'mijozlar', icon:'📢', label:'Mijozlar / Xabar'}, {key:'promo', icon:'🏷️', label:'Promo-kodlar'}, {key:'kontent', icon:'🖼️', label:'Kategoriya / Banner'}, {key:'sotuvchi', icon:'👥', label:'Jamoa / Rollar'}, {key:'sozlamalar', icon:'⚙️', label:'Do‘kon sozlamalari'});
-  menuLinks.innerHTML = links.map(link=>`<button class="staff-link" type="button" data-staff-target="${link.key}"><span class="mi">${link.icon}</span>${link.label}</button>`).join('');
-  document.getElementById('staffRoleLabel').textContent = isAdmin ? 'Administrator paneli' : 'Sotuvchi paneli';
+  const activeOrdersCnt = orders.filter(o => ['yangi','tayyor','yolda'].includes(o.status)).length;
+  const storeName = storeSettings?.store_name || 'Mahliyo';
+  const drawerTitle = document.getElementById('drawerTitle');
+  const drawerAvatar = document.getElementById('drawerAvatar');
+  if(drawerTitle) drawerTitle.textContent = `${storeName} Studio`;
+  if(drawerAvatar) drawerAvatar.textContent = storeName.charAt(0).toUpperCase();
+  const roleLabel = document.getElementById('staffRoleLabel');
+  if(roleLabel) roleLabel.textContent = isAdmin ? 'Administrator paneli' : userRole === 'courier' ? 'Kuryer paneli' : 'Sotuvchi paneli';
+
+  const groups = [
+    {
+      title: 'Asosiy bo‘limlar',
+      items: [
+        ...(isAdmin ? [{key:'dashboard', icon:'◈', label:'Boshqaruv markazi'}] : []),
+        {key:'buyurtma', icon:'🧾', label:'Buyurtmalar', badge: activeOrdersCnt || null},
+        ...(userRole !== 'courier' ? [{key:'mahsulot', icon:'📦', label:'Mahsulotlar', badge: products.length || null}] : []),
+      ],
+    },
+    ...(isAdmin ? [{
+      title: 'Savdo va tahlil',
+      items: [
+        {key:'statistika', icon:'📊', label:'Kunlik statistika'},
+        {key:'tahlil', icon:'📈', label:'Savdo tahlili'},
+        {key:'mijozlar', icon:'📢', label:'Mijozlar va Xabar'},
+        {key:'promo', icon:'🏷️', label:'Promo-kodlar'},
+      ],
+    }, {
+      title: 'Do‘kon boshqaruvi',
+      items: [
+        {key:'kontent', icon:'🖼️', label:'Kategoriyalar va Banner'},
+        {key:'sotuvchi', icon:'👥', label:'Jamoa va Rollar'},
+        {key:'sozlamalar', icon:'⚙️', label:'Do‘kon sozlamalari'},
+      ],
+    }] : []),
+    {
+      title: 'Shaxsiy kabinet',
+      items: [
+        {key:'profile', icon:'👤', label:'Mening profilim'},
+      ],
+    },
+  ];
+
+  menuLinks.innerHTML = groups.map(g=>`
+    <div class="drawer-group">
+      <div class="drawer-group-title">${g.title}</div>
+      ${g.items.map(link=>`
+        <button class="staff-link ${sellerMode && sellerTab===link.key ? 'active' : ''}" type="button" data-staff-target="${link.key}">
+          <span class="mi">${link.icon}</span>
+          <span class="mlbl">${link.label}</span>
+          ${link.badge ? `<span class="mbadge">${link.badge}</span>` : ''}
+        </button>`).join('')}
+    </div>
+  `).join('');
+
   menuLinks.querySelectorAll('[data-staff-target]').forEach(button=>button.onclick=()=>{
     const target = button.dataset.staffTarget;
     closeStaffMenu();
-    if(target === 'shop'){ sellerMode=false; render(); return; }
-    sellerMode=true; sellerTab=target; render();
+    pushNav();
+    sellerMode = true;
+    sellerTab = target;
+    render();
     if(target==='buyurtma') refreshOrders().then(renderSeller);
     if(target==='statistika') loadStats();
     if(target==='tahlil') loadAnalytics();
   });
 }
 
-function closeStaffMenu(){ document.getElementById('staffMenu').classList.remove('show'); document.getElementById('staffMenu').setAttribute('aria-hidden','true'); }
+function closeStaffMenu(){
+  const menu = document.getElementById('staffMenu');
+  if(!menu) return;
+  menu.classList.remove('show');
+  menu.setAttribute('aria-hidden','true');
+  updateBackButtons();
+}
 
 function renderCustomer(){
   document.body.classList.toggle('profile-page', !sellerMode && marketTab === 'profile' && profileSection === 'main');
@@ -822,14 +931,45 @@ function renderCustomer(){
       { key: 'cart', icon: '🛍️', label: 'Savat', value: cart.reduce((sum, item) => sum + item.qty, 0) },
     ];
     const profileItems = [
+      { key: 'edit_profile', icon: '👤', label: 'Shaxsiy ma’lumotlarim', right: '›' },
       { key: 'orders', icon: '🛍️', label: 'Buyurtmalarim', right: `${orders.length} ›` },
       { key: 'favorites', icon: '♡', label: 'Saralangan mahsulotlar', right: `${favorites.size} ›` },
-      { key: 'setting', icon: '🔔', label: 'Bildirishnomalar', right: '›' },
+      { key: 'setting', icon: '🔔', label: 'Bildirishnomalar va til', right: '›' },
       { key: 'contact', icon: '💬', label: 'Qo‘llab-quvvatlash', right: '›' },
       { key: 'share', icon: '📤', label: 'Do‘stlar bilan ulashish', right: '›' },
       { key: 'help', icon: '❓', label: 'Savol-javoblar (FAQ)', right: '›' },
     ];
     const profileDetailMap = {
+      edit_profile: {
+        title: 'Shaxsiy ma’lumotlarim',
+        body: `
+          <div class="detail-section">
+            <div class="detail-section-head"><h3>Oluvchi ma’lumotlari</h3><span class="detail-tag">Xaridor</span></div>
+            <div class="uz-form-group">
+              <div class="uz-field">
+                <label>Ism-familiya</label>
+                <input type="text" id="custProfName" value="${escapeHtml(customerProfile?.first_name || profileName)}" placeholder="Ismingizni kiriting">
+              </div>
+              <div class="uz-field">
+                <label>Telefon raqam</label>
+                <input type="tel" id="custProfPhone" inputmode="numeric" maxlength="17" value="${escapeHtml(customerProfile?.phone || '+998 ')}" placeholder="+998 90 123 45 67">
+              </div>
+            </div>
+          </div>
+          <div class="detail-section">
+            <div class="detail-section-head"><h3>Yetkazib berish manzili</h3><span class="detail-tag">📍</span></div>
+            <div class="uz-form-group">
+              <div class="uz-field">
+                <label>Doimiy manzil</label>
+                <textarea id="custProfAddr" placeholder="Shahar, tuman, ko‘cha, uy raqami">${escapeHtml(customerProfile?.saved_address || '')}</textarea>
+              </div>
+              <button type="button" class="uz-gray-btn" id="custProfLocBtn">📍 Hozirgi lokatsiyamni aniqlash</button>
+              <div style="font-size:12px;color:var(--muted);" id="custProfLocState">${customerProfile?.saved_latitude ? '✓ Lokatsiya saqlangan' : 'Buyurtma berishda avtomatik to‘ldiriladi'}</div>
+            </div>
+            <button type="button" class="btn-primary" id="saveCustProfBtn">Ma’lumotlarni saqlash</button>
+          </div>
+        `
+      },
       setting: {
         title: 'Bildirishnomalar va til',
         body: `
@@ -890,6 +1030,38 @@ function renderCustomer(){
       `;
       const backBtn = document.querySelector('[data-profile-back]');
       if(backBtn) backBtn.onclick = ()=>{ profileSection = 'main'; renderCustomer(); };
+      const cpPhone = document.getElementById('custProfPhone');
+      if(cpPhone) cpPhone.oninput = formatPhoneInput;
+      let tempProfLoc = customerProfile?.saved_latitude ? { latitude: customerProfile.saved_latitude, longitude: customerProfile.saved_longitude } : null;
+      const cpLocBtn = document.getElementById('custProfLocBtn');
+      if(cpLocBtn) cpLocBtn.onclick = ()=> requestLiveLocation({
+        loadingText: 'Lokatsiya olinmoqda...',
+        onSuccess: (coords) => {
+          tempProfLoc = { latitude: String(Number(coords.latitude).toFixed(6)), longitude: String(Number(coords.longitude).toFixed(6)) };
+          const st = document.getElementById('custProfLocState');
+          if(st) st.textContent = `✓ Lokatsiya aniqlandi (${tempProfLoc.latitude}, ${tempProfLoc.longitude})`;
+          showToast('Lokatsiya olindi ✓');
+        },
+        onError: () => showToast('Lokatsiya ruxsatini yoqing'),
+      });
+      const saveCpBtn = document.getElementById('saveCustProfBtn');
+      if(saveCpBtn) saveCpBtn.onclick = async ()=>{
+        const first_name = document.getElementById('custProfName')?.value.trim() || '';
+        const phone = document.getElementById('custProfPhone')?.value.trim() || '';
+        const saved_address = document.getElementById('custProfAddr')?.value.trim() || '';
+        const payload = { first_name, phone, saved_address };
+        if(tempProfLoc){ payload.saved_latitude = tempProfLoc.latitude; payload.saved_longitude = tempProfLoc.longitude; }
+        customerProfile = Object.assign(customerProfile || {}, payload);
+        if(INIT_DATA){
+          try{
+            const updated = await api('/api/users/me', { method: 'PATCH', body: JSON.stringify(payload) });
+            if(updated) customerProfile = Object.assign(customerProfile, updated);
+          }catch(e){ showToast(e.message); return; }
+        }
+        showToast('Profil ma’lumotlari saqlandi ✓');
+        profileSection = 'main';
+        renderCustomer();
+      };
       document.querySelectorAll('[data-pick-lang]').forEach(btn=>{
         btn.onclick = async ()=>{ await setAppLang(btn.dataset.pickLang, true); showToast(t('lang_changed')); };
       });
@@ -913,10 +1085,10 @@ function renderCustomer(){
             </button>
           </div>
           <div class="uz-prof-row">
-            <div class="uz-prof-avatar">
+            <button type="button" class="uz-prof-avatar" data-profile-target="edit_profile" style="border:0;cursor:pointer;" aria-label="Profilni tahrirlash">
               ${escapeHtml(profileName.charAt(0).toUpperCase())}
-              <span class="uz-prof-avatar-edit">Profil</span>
-            </div>
+              <span class="uz-prof-avatar-edit">To‘g‘rilash</span>
+            </button>
             <div>
               <div class="uz-prof-name">${escapeHtml(profileName)}</div>
               <div class="uz-prof-sub">${escapeHtml(profileHandle)}</div>
@@ -2139,15 +2311,18 @@ function renderSeller(){
   const roleBadge = isAdmin ? 'Administrator Studio' : userRole === 'courier' ? 'Kuryer Studio' : 'Sotuvchi Studio';
   const totalStockQty = products.reduce((sum, p) => sum + totalStock(p), 0);
   const deliveredCnt = orders.filter(o => o.status === 'yetkazildi').length;
+  renderStaffMenu();
   document.getElementById('sellerView').innerHTML = `
     <header class="studio-hero">
       <div class="studio-hero-top">
-        <button type="button" class="studio-back" data-seller-back>‹ Do‘kon</button>
+        <button type="button" class="studio-back" id="studioDrawerBtn" aria-label="Bo'limlar menyusi" style="display:inline-flex;align-items:center;gap:6px;">
+          <span style="font-size:17px;line-height:1;">☰</span><span>Menyu</span>
+        </button>
         <div class="studio-title-wrap">
           <div class="studio-title">${sectionLabels[sellerTab] || 'Boshqaruv'}</div>
           <div class="studio-role-badge">${roleBadge}</div>
         </div>
-        <button type="button" class="studio-back" id="studioDrawerBtn" aria-label="Menyu">☰</button>
+        <button type="button" class="studio-back" data-seller-back>‹ Do‘kon</button>
       </div>
       <div class="studio-hero-strip">
         <div class="studio-hero-pill"><span>Faol buyurtmalar</span><b>${activeOrdersCnt} ta</b></div>
@@ -2155,19 +2330,12 @@ function renderSeller(){
         <div class="studio-hero-pill"><span>${userRole === 'courier' ? 'To‘lov' : 'Ombor qoldig‘i'}</span><b>${userRole === 'courier' ? 'Naqd' : totalStockQty + ' dona'}</b></div>
       </div>
     </header>
-    <div class="seller-tabstrip" role="tablist" aria-label="Boshqaruv bo'limlari">
-      ${tabs.map(tab=>`<button type="button" class="seller-tab ${sellerTab===tab.t?'active':''}" data-seller-tab="${tab.t}" role="tab" aria-selected="${sellerTab===tab.t}"><span>${tab.icon}</span><span>${tab.label}</span>${tab.badge?`<span class="tbadge">${tab.badge}</span>`:''}</button>`).join('')}
-    </div>
     ${sellerTab==='mahsulot' && userRole !== 'courier' ? `<div style="padding:0 10px;"><div class="seller-actions"><div class="studio-card-sub">Jami <b>${products.length}</b> ta mahsulot</div><div style="display:flex;gap:6px;">${isAdmin ? `<button type="button" id="exportProductsCsv" style="background:var(--uzum-soft);color:var(--uzum);">📥 CSV</button>` : ''}<button type="button" data-add-product onclick="openProductEditor(null)">+ Mahsulot</button></div></div></div>` : ''}
     ${sellerTab==='buyurtma' && isAdmin ? `<div style="padding:0 10px;"><div class="seller-actions"><div class="studio-card-sub">Jami <b>${orders.length}</b> ta buyurtma</div><button type="button" id="exportOrdersCsv" style="background:var(--uzum-soft);color:var(--uzum);">📥 Buyurtmalar (CSV)</button></div></div>` : ''}
     <div id="sellerBody" class="studio-body">${body}</div>
   `;
   const drawerBtn = document.getElementById('studioDrawerBtn');
-  if(drawerBtn) drawerBtn.onclick = ()=>{
-    const menu = document.getElementById('staffMenu');
-    menu.classList.add('show');
-    menu.setAttribute('aria-hidden', 'false');
-  };
+  if(drawerBtn) drawerBtn.onclick = openStaffMenu;
   document.querySelectorAll('[data-seller-back]').forEach(button => {
     button.onclick = () => goBack();
   });
@@ -2295,31 +2463,39 @@ function renderStoreSettings(){
     <div class="studio-card">
       <div class="studio-card-head">
         <div>
-          <div class="studio-card-title">Do‘kon ma’lumotlari</div>
-          <div class="studio-card-sub">Mini App va Telegram botdagi barcha aloqa ma’lumotlari</div>
+          <div class="studio-card-title">🏪 Do‘kon brendi va aloqa</div>
+          <div class="studio-card-sub">Mini App va Telegram botdagi asosiy ma’lumotlar</div>
         </div>
       </div>
-      <div class="field-label">Do‘kon nomi</div>
-      <input type="text" id="setStoreName" value="${escapeHtml(s.store_name || '')}" placeholder="Mahliyo">
-      <div class="field-label">Qisqa shior (bot xush kelibsiz matni)</div>
-      <input type="text" id="setTagline" value="${escapeHtml(s.tagline || '')}" placeholder="Ayollar kiyimi va parfyumeriya do'koni">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div><div class="field-label">Shahar</div><input type="text" id="setCity" value="${escapeHtml(s.city || '')}"></div>
-        <div><div class="field-label">Yetkazish eslatmasi</div><input type="text" id="setDeliveryNote" value="${escapeHtml(s.delivery_note || '')}"></div>
+      <div class="uz-form-group">
+        <div class="uz-field"><label>Do‘kon nomi</label><input type="text" id="setStoreName" value="${escapeHtml(s.store_name || '')}" placeholder="Mahliyo"></div>
+        <div class="uz-field"><label>Qisqa shior (bot xush kelibsiz matni)</label><input type="text" id="setTagline" value="${escapeHtml(s.tagline || '')}" placeholder="Ayollar kiyimi va parfyumeriya do'koni"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div class="uz-field"><label>Shahar</label><input type="text" id="setCity" value="${escapeHtml(s.city || '')}"></div>
+          <div class="uz-field"><label>Yetkazish eslatmasi</label><input type="text" id="setDeliveryNote" value="${escapeHtml(s.delivery_note || '')}"></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div class="uz-field"><label>Telefon</label><input type="tel" id="setPhone" value="${escapeHtml(s.phone || '')}"></div>
+          <div class="uz-field"><label>Telegram aloqa</label><input type="text" id="setTelegram" value="${escapeHtml(s.telegram_username || '')}"></div>
+        </div>
+        <div class="uz-field"><label>Manzil</label><input type="text" id="setAddress" value="${escapeHtml(s.address || '')}"></div>
+        <div class="uz-field"><label>Ish vaqti</label><input type="text" id="setWorkHours" value="${escapeHtml(s.work_hours || '')}"></div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div><div class="field-label">Telefon</div><input type="text" id="setPhone" value="${escapeHtml(s.phone || '')}"></div>
-        <div><div class="field-label">Telegram aloqa</div><input type="text" id="setTelegram" value="${escapeHtml(s.telegram_username || '')}"></div>
-      </div>
-      <div class="field-label">Manzil</div>
-      <input type="text" id="setAddress" value="${escapeHtml(s.address || '')}">
-      <div class="field-label">Ish vaqti</div>
-      <input type="text" id="setWorkHours" value="${escapeHtml(s.work_hours || '')}">
-      <div class="field-label">📢 Do‘kon kanali / guruhi (@kanal yoki -100...)</div>
-      <input type="text" id="setChannelId" value="${escapeHtml(s.channel_id || '')}" placeholder="@mening_kanalim yoki -1001234567890">
-      <div style="font-size:11.5px;color:var(--muted);margin-top:4px;">Botni kanal/guruhga admin qiling — yangi mahsulotlar chiroyli post bo‘lib avtomatik joylanadi.</div>
-      <button class="btn-primary" id="saveStoreSettingsBtn">Sozlamalarni saqlash</button>
     </div>
+    <div class="studio-card">
+      <div class="studio-card-head">
+        <div>
+          <div class="studio-card-title">📢 Do‘kon kanali / guruhi</div>
+          <div class="studio-card-sub">Yangi mahsulotlar rasmli copywriting post bo‘lib joylanadi</div>
+        </div>
+      </div>
+      <div class="uz-field">
+        <label>Kanal username yoki ID</label>
+        <input type="text" id="setChannelId" value="${escapeHtml(s.channel_id || '')}" placeholder="@mening_kanalim yoki -1001234567890">
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:6px;">Botni kanal/guruhga <b>Admin</b> qilib qo‘shishni unutmang.</div>
+    </div>
+    <button class="btn-primary" id="saveStoreSettingsBtn" style="margin-top:2px;">✓ Sozlamalarni saqlash</button>
   `;
 }
 
@@ -2490,37 +2666,72 @@ function renderSellerAdmins(){
   const courierCount = admins.filter(a => a.role === 'courier').length;
   return `
     <div class="seller-kpis">
-      <div class="seller-kpi"><div class="label">Admin</div><div class="value">${adminCount}</div><div class="sub">Administrator</div></div>
-      <div class="seller-kpi"><div class="label">Sotuvchilar</div><div class="value">${sellerCount}</div><div class="sub">Faol do'kon jamoasi</div></div>
-      <div class="seller-kpi"><div class="label">Kurier</div><div class="value">${courierCount}</div><div class="sub">Yetkazib beruvchilar</div></div>
-      <div class="seller-kpi"><div class="label">Faol</div><div class="value">${admins.filter(a => a.orders_enabled).length}</div><div class="sub">Buyurtmalar qabul qiluvchi</div></div>
+      <div class="seller-kpi accent"><div class="label">Jami jamoa</div><div class="value">${admins.length}</div><div class="sub">${admins.filter(a => a.orders_enabled).length} nafari faol</div></div>
+      <div class="seller-kpi"><div class="label">Tarkib</div><div class="value">${sellerCount} / ${courierCount}</div><div class="sub">${adminCount} admin · ${sellerCount} sotuvchi · ${courierCount} kuryer</div></div>
     </div>
-    <div class="plist">
-      <div class="prow" style="display:block;">
-        <div class="p-meta"><div class="nm">Yangi rol qo'shish</div><div class="vv">Sotuvchi, kurier yoki administrator</div></div>
-        <input type="number" id="sellerId" min="1" placeholder="Telegram ID" style="width:100%; margin-top:12px;">
-        <input type="text" id="sellerName" maxlength="200" placeholder="Ism (ixtiyoriy)" style="width:100%; margin-top:8px;">
-        <select id="sellerRole" style="width:100%; margin-top:8px;">
-          <option value="seller">Sotuvchi</option>
-          <option value="courier">Kurier</option>
-          <option value="admin">Administrator</option>
-        </select>
-        <input type="number" id="sellerLimit" min="0" value="0" placeholder="Kunlik limit" style="width:100%; margin-top:8px;">
-        <button class="btn-primary" id="addSellerBtn">Rolni qo'shish</button>
-      </div>
-      ${admins.map(a=>`<div class="prow">
-        <div class="p-meta">
-          <div class="nm">${a.full_name || "Nomsiz foydalanuvchi"}</div>
-          <div class="vv">Telegram ID: ${a.telegram_user_id} · ${a.role === 'admin' ? 'Administrator' : a.role === 'courier' ? 'Kurier' : 'Sotuvchi'} · ${a.orders_enabled ? 'Buyurtmalar qabul qilinadi' : 'Muzlatilgan'}${a.protected ? ' · Asosiy administrator' : ''}</div>
+    <div class="studio-card">
+      <div class="studio-card-head">
+        <div>
+          <div class="studio-card-title">➕ Yangi xodim qo‘shish</div>
+          <div class="studio-card-sub">Telegram ID orqali sotuvchi, kuryer yoki admin tayinlang</div>
         </div>
-        ${a.protected ? '<span class="vv">Himoyalangan</span>' : `
-          <label class="switch" title="Buyurtmalarni yoqish / o'chirish" style="margin-right:10px;">
-            <input type="checkbox" data-order-toggle="${a.id}" ${a.orders_enabled ? 'checked' : ''}>
-            <span class="slider"></span>
-          </label>
-          <button class="icon-btn" data-delete-staff="${a.telegram_user_id}" title="O'chirish">🗑</button>
-        `}
-      </div>`).join('')}
+      </div>
+      <div class="uz-form-group">
+        <div class="uz-field">
+          <label>Telegram ID</label>
+          <input type="number" id="sellerId" min="1" placeholder="Masalan: 123456789">
+        </div>
+        <div class="uz-field">
+          <label>Ism yoki do‘kon nomi</label>
+          <input type="text" id="sellerName" maxlength="200" placeholder="Masalan: Malika Boutique">
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div class="uz-field">
+            <label>Rol</label>
+            <select id="sellerRole">
+              <option value="seller">Sotuvchi</option>
+              <option value="courier">Kuryer</option>
+              <option value="admin">Administrator</option>
+            </select>
+          </div>
+          <div class="uz-field">
+            <label>Kunlik limit</label>
+            <input type="number" id="sellerLimit" min="0" value="0" placeholder="0 = cheksiz">
+          </div>
+        </div>
+      </div>
+      <button class="btn-primary" id="addSellerBtn">Jamoaga qo‘shish</button>
+    </div>
+    <div class="studio-card">
+      <div class="studio-card-head">
+        <div>
+          <div class="studio-card-title">Jamoa a’zolari (${admins.length})</div>
+          <div class="studio-card-sub">Buyurtma qabul qilish holatini boshqaring</div>
+        </div>
+      </div>
+      ${admins.map(a=>{
+        const roleTxt = a.role === 'admin' ? 'Administrator' : a.role === 'courier' ? 'Kuryer' : 'Sotuvchi';
+        const initial = (a.full_name || roleTxt).charAt(0).toUpperCase();
+        return `
+        <div class="top-row">
+          <div style="display:flex;align-items:center;gap:11px;min-width:0;flex:1;">
+            <div class="team-avatar ${a.role}">${escapeHtml(initial)}</div>
+            <div style="min-width:0;">
+              <div style="font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(a.full_name || "Nomsiz foydalanuvchi")}</div>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${roleTxt} · ID: ${a.telegram_user_id}</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            ${a.protected ? '<span class="status-pill status-yetkazildi">Asosiy</span>' : `
+              <label class="switch" title="Buyurtmalarni yoqish / o'chirish">
+                <input type="checkbox" data-order-toggle="${a.id}" ${a.orders_enabled ? 'checked' : ''}>
+                <span class="slider"></span>
+              </label>
+              <button class="icon-btn danger" data-delete-staff="${a.telegram_user_id}" title="O'chirish">🗑</button>
+            `}
+          </div>
+        </div>`;
+      }).join('')}
     </div>`;
 }
 
@@ -2571,21 +2782,31 @@ async function loadStats(){
     if(sellerTab!=='statistika') return;
     if(!box) return;
     box.innerHTML = `
-      <div class="stat-grid">
-        <div class="stat-box"><div class="num">${s.orders_count}</div><div class="lbl">Bugungi buyurtmalar</div></div>
-        <div class="stat-box"><div class="num">${money(s.revenue)}</div><div class="lbl">Bugungi tushum</div></div>
-        <div class="stat-box"><div class="num">${s.items_sold}</div><div class="lbl">Sotilgan dona</div></div>
-        <div class="stat-box"><div class="num">${products.reduce((sum,p)=>sum+totalStock(p),0)}</div><div class="lbl">Ombordagi qoldiq</div></div>
+      <div class="seller-kpis">
+        <div class="seller-kpi accent"><div class="label">Bugungi tushum</div><div class="value">${money(s.revenue)}</div><div class="sub">${s.orders_count} ta buyurtma</div></div>
+        <div class="seller-kpi"><div class="label">Sotilgan dona</div><div class="value">${s.items_sold}</div><div class="sub">Omborda: ${products.reduce((sum,p)=>sum+totalStock(p),0)} dona</div></div>
       </div>
-      <div class="stat-card">
-        <div class="field-label" style="margin-top:0;">Top mahsulotlar (bugun)</div>
-        ${s.top_products.length ? s.top_products.map(t=>`<div class="top-row"><span>${t.name}</span><span><b>${t.qty}</b> dona</span></div>`).join('') : `<div class="oitem">Bugun hali sotuv bo'lmadi</div>`}
+      <div class="studio-card">
+        <div class="studio-card-head">
+          <div>
+            <div class="studio-card-title">🏆 Bugungi top mahsulotlar</div>
+            <div class="studio-card-sub">Eng ko‘p xarid qilingan tovarlar</div>
+          </div>
+        </div>
+        ${s.top_products.length ? s.top_products.map((t,i)=>`<div class="top-row"><div style="display:flex;align-items:center;"><span class="rank-badge">${i+1}</span><span style="font-weight:600;">${escapeHtml(t.name)}</span></div><span class="status-pill status-yangi">${t.qty} dona</span></div>`).join('') : `<div class="empty-state" style="padding:18px;">Bugun hali sotuv bo‘lmadi</div>`}
       </div>
-      <div class="section-label">Kunlik hisobot matni</div>
-      <div class="report-box" id="reportText">${s.report_text}</div>
-      <div style="padding:0 16px;">
-        <button class="btn-secondary" id="copyReport">📋 Hisobotni nusxalash</button>
-        <button class="btn-secondary" id="sendReport">📨 Hozir Telegramga yuborish</button>
+      <div class="studio-card">
+        <div class="studio-card-head">
+          <div>
+            <div class="studio-card-title">📊 Kunlik hisobot</div>
+            <div class="studio-card-sub">Telegram orqali adminlarga yuborish yoki nusxalash</div>
+          </div>
+        </div>
+        <div class="report-box" id="reportText" style="background:var(--surface-2);border-radius:14px;">${escapeHtml(s.report_text)}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+          <button class="btn-secondary" id="copyReport" style="margin-top:0;">📋 Nusxalash</button>
+          <button class="btn-primary" id="sendReport" style="margin-top:0;">📨 Telegramga</button>
+        </div>
       </div>
     `;
     document.getElementById('copyReport').onclick = ()=>{
@@ -2670,24 +2891,44 @@ async function loadAnalytics(){
     const box = document.getElementById('sellerBody');
     if(sellerTab!=='tahlil') return;
     if(!box) return;
-    const listHtml = (arr, empty) => arr.length ? arr.map(x=>`<div class="top-row"><span>${x.name}</span><span><b>${x.count}</b> marta</span></div>`).join('') : `<div class="oitem">${empty}</div>`;
+    const maxV = Math.max(1, a.total_views || 1);
+    const cartPct = Math.min(100, Math.round(((a.total_add_to_cart || 0) / maxV) * 100));
+    const ordPct = Math.min(100, Math.round(((a.total_orders || 0) / maxV) * 100));
+    const listHtml = (arr, empty) => arr.length
+      ? arr.map((x,i)=>`<div class="top-row"><div style="display:flex;align-items:center;"><span class="rank-badge">${i+1}</span><span style="font-weight:600;">${escapeHtml(x.name)}</span></div><span class="status-pill status-yangi">${x.count} marta</span></div>`).join('')
+      : `<div class="empty-state" style="padding:14px;">${empty}</div>`;
     box.innerHTML = `
-      <div class="section-label" style="padding-top:12px;">Ko'p ko'rilgan</div>
-      <div class="stat-card">${listHtml(a.most_viewed, "Hali ko'rishlar yo'q")}</div>
-      <div class="section-label">Ko'p savatga qo'shilgan</div>
-      <div class="stat-card">${listHtml(a.most_added_to_cart, "Hali savatga qo'shilganlar yo'q")}</div>
-      <div class="section-label">Ko'rilgan, lekin sotilmagan</div>
-      <div class="stat-card">${listHtml(a.most_abandoned, "Hali abandon yo'q")}</div>
-      <div class="stat-grid" style="margin-top:4px;">
-        <div class="stat-box"><div class="num">${a.total_views}</div><div class="lbl">Jami ko'rishlar</div></div>
-        <div class="stat-box"><div class="num">${a.total_add_to_cart}</div><div class="lbl">Savatga qo'shishlar</div></div>
-        <div class="stat-box"><div class="num">${a.total_orders}</div><div class="lbl">Buyurtmalar</div></div>
-        <div class="stat-box"><div class="num">${a.conversion_rate}%</div><div class="lbl">Konversiya</div></div>
+      <div class="seller-kpis">
+        <div class="seller-kpi accent"><div class="label">Konversiya</div><div class="value">${a.conversion_rate}%</div><div class="sub">${a.total_orders} ta buyurtma</div></div>
+        <div class="seller-kpi"><div class="label">Ko‘rishlar / Savat</div><div class="value">${a.total_views} / ${a.total_add_to_cart}</div><div class="sub">Foydalanuvchi faolligi</div></div>
       </div>
-      <div class="studio-card" style="margin-top:8px;">
+      <div class="studio-card">
+        <div class="studio-card-head">
+          <div>
+            <div class="studio-card-title">📈 Savdo voronkasi</div>
+            <div class="studio-card-sub">Ko‘rishdan xaridgacha bo‘lgan yo‘l</div>
+          </div>
+        </div>
+        <div class="funnel-row"><div class="funnel-meta"><span>👁 Ko‘rishlar</span><span>${a.total_views}</span></div><div class="funnel-track"><div class="funnel-fill" style="width:100%"></div></div></div>
+        <div class="funnel-row"><div class="funnel-meta"><span>🛍 Savatga qo‘shilgan</span><span>${a.total_add_to_cart} (${cartPct}%)</span></div><div class="funnel-track"><div class="funnel-fill" style="width:${cartPct}%"></div></div></div>
+        <div class="funnel-row"><div class="funnel-meta"><span>✅ Buyurtmalar</span><span>${a.total_orders} (${ordPct}%)</span></div><div class="funnel-track"><div class="funnel-fill" style="width:${ordPct}%"></div></div></div>
+      </div>
+      <div class="studio-card">
+        <div class="studio-card-title" style="margin-bottom:8px;">👁 Eng ko‘p ko‘rilganlar</div>
+        ${listHtml(a.most_viewed, "Hali ko‘rishlar yo‘q")}
+      </div>
+      <div class="studio-card">
+        <div class="studio-card-title" style="margin-bottom:8px;">🛍 Ko‘p savatga qo‘shilganlar</div>
+        ${listHtml(a.most_added_to_cart, "Hali savatga qo‘shilganlar yo‘q")}
+      </div>
+      <div class="studio-card">
+        <div class="studio-card-title" style="margin-bottom:8px;">⚠️ Ko‘rilgan, lekin sotilmagan</div>
+        ${listHtml(a.most_abandoned, "Barcha ko‘rilganlar yaxshi sotilmoqda")}
+      </div>
+      <div class="studio-card">
         <div class="studio-card-title">🔔 Tashlab ketilgan savatlar</div>
-        <div class="studio-card-sub">Savatida mahsulot qolib ketgan mijozlarga Telegram orqali eslatma yuborish (avtomatik har 30 daqiqada ishlaydi).</div>
-        <button class="btn-secondary" id="triggerAbandonedBtn">📨 Hozir eslatma yuborish</button>
+        <div class="studio-card-sub" style="margin:4px 0 10px;">Savatida mahsulot qolib ketgan mijozlarga Telegram orqali eslatma yuborish (har 30 daqiqada avtomatik ishlaydi).</div>
+        <button class="btn-primary" id="triggerAbandonedBtn" style="margin-top:0;">📨 Hozir eslatma yuborish</button>
       </div>
     `;
     const abBtn = document.getElementById('triggerAbandonedBtn');
@@ -2707,42 +2948,99 @@ async function loadSellerProfile(){
   if(!box) return;
   try{
     const profile = await api('/api/admins/profile');
+    const roleLabel = profile.role === 'admin' ? 'Administrator' : profile.role === 'courier' ? 'Kuryer' : 'Sotuvchi';
+    const initial = (profile.full_name || roleLabel).charAt(0).toUpperCase();
     box.innerHTML = `
-      <div class="plist">
-        <div class="prow" style="display:block;">
-          <div class="p-meta"><div class="nm">${profile.full_name || 'Profil'}</div><div class="vv">${profile.role === 'admin' ? 'Administrator' : profile.role === 'courier' ? 'Kurier' : 'Sotuvchi'} · ${profile.telegram_user_id}</div></div>
-        </div>
-        <div class="prow" style="display:block;">
-          <div class="p-meta"><div class="nm">Shaxsiy ma'lumotlar</div><div class="vv">Telefon va manzilni kiriting</div></div>
-          <input id="profileName" value="${profile.full_name || ''}" placeholder="Ism-familiya" style="width:100%;margin-top:12px;">
-          <input id="profilePhone" value="${profile.phone || ''}" placeholder="+998 90 123 45 67" style="width:100%;margin-top:8px;">
-          <textarea id="profileAddress" placeholder="Manzil" style="width:100%;margin-top:8px;">${profile.address || ''}</textarea>
-          <div style="display:flex;gap:8px; margin-top:8px;">
-            <input id="profileLat" type="number" step="0.000001" value="${profile.latitude || ''}" placeholder="Latitude">
-            <input id="profileLng" type="number" step="0.000001" value="${profile.longitude || ''}" placeholder="Longitude">
-          </div>
-          <button type="button" class="btn-secondary" id="getProfileLocation">📍 Hozirgi lokatsiyani olish</button>
-          ${profile.role !== 'courier' ? `
-            <div style="margin-top:12px;">
-              <div class="field-label">📢 Shaxsiy kanal yoki guruh (@kanal yoki -100...)</div>
-              <input id="profileChannelId" value="${escapeHtml(profile.channel_id || '')}" placeholder="@sotuvchi_kanali yoki -1001234567890" style="width:100%;">
-              <div style="font-size:11px;color:var(--muted);margin-top:4px;">Yangi mahsulot qo'shganingizda ushbu kanal/guruhga avtomatik post yuboriladi (botni admin qiling).</div>
-            </div>
-          ` : ''}
-          ${profile.role === 'seller' || profile.role === 'courier' ? `
-            <div style="margin-top:12px;">
-              <div class="field-label">Kunlik buyurtma limiti</div>
-              <input id="profileLimit" type="number" min="0" value="${profile.daily_order_limit || 0}">
-            </div>
-            <label style="display:flex;align-items:center;gap:10px;margin-top:12px;font-size:12px;color:var(--muted);">
-              <input id="profileOrdersEnabled" type="checkbox" ${profile.orders_enabled ? 'checked' : ''}>
-              Buyurtmalar qabul qilishga ruxsat berish
-            </label>
-          ` : ''}
-          <button class="btn-primary" id="saveProfileBtn" style="margin-top:12px;">Saqlash</button>
+      <div class="studio-card" style="display:flex;align-items:center;gap:14px;">
+        <div class="team-avatar ${profile.role || 'seller'}" style="width:56px;height:56px;border-radius:18px;font-size:22px;">${escapeHtml(initial)}</div>
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:17px;font-weight:800;color:var(--ink);">${escapeHtml(profile.full_name || 'Mening profilim')}</div>
+          <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">ID: ${profile.telegram_user_id}</div>
+          <span class="status-pill status-yangi" style="margin-top:6px;">${roleLabel}</span>
         </div>
       </div>
+
+      <div class="studio-card">
+        <div class="studio-card-head">
+          <div>
+            <div class="studio-card-title">👤 Shaxsiy va aloqa ma’lumotlari</div>
+            <div class="studio-card-sub">Mijozlar va kuryerlar uchun aloqa ma’lumotlari</div>
+          </div>
+        </div>
+        <div class="uz-form-group">
+          <div class="uz-field">
+            <label>Ism-familiya yoki do‘kon nomi</label>
+            <input id="profileName" type="text" value="${escapeHtml(profile.full_name || '')}" placeholder="Masalan: Malika Boutique">
+          </div>
+          <div class="uz-field">
+            <label>Telefon raqam</label>
+            <input id="profilePhone" type="tel" inputmode="numeric" maxlength="17" value="${escapeHtml(profile.phone || '')}" placeholder="+998 90 123 45 67">
+          </div>
+          <div class="uz-field">
+            <label>Manzil</label>
+            <textarea id="profileAddress" placeholder="Shahar, tuman, ko‘cha, mo‘ljal">${escapeHtml(profile.address || '')}</textarea>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div class="uz-field">
+              <label>Latitude</label>
+              <input id="profileLat" type="number" step="0.000001" value="${profile.latitude || ''}" placeholder="41.311081">
+            </div>
+            <div class="uz-field">
+              <label>Longitude</label>
+              <input id="profileLng" type="number" step="0.000001" value="${profile.longitude || ''}" placeholder="69.240562">
+            </div>
+          </div>
+          <button type="button" class="uz-gray-btn" id="getProfileLocation">📍 Hozirgi lokatsiyani olish</button>
+        </div>
+      </div>
+
+      ${profile.role !== 'courier' ? `
+        <div class="studio-card">
+          <div class="studio-card-head">
+            <div>
+              <div class="studio-card-title">📢 Shaxsiy kanal / guruh</div>
+              <div class="studio-card-sub">Yangi mahsulot qo‘shganda avtomatik post ketadi</div>
+            </div>
+          </div>
+          <div class="uz-field">
+            <label>Kanal username yoki ID</label>
+            <input id="profileChannelId" type="text" value="${escapeHtml(profile.channel_id || '')}" placeholder="@sotuvchi_kanali yoki -1001234567890">
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:6px;">Botni kanalingizga <b>Admin</b> qilib qo‘shishni unutmang.</div>
+        </div>
+      ` : ''}
+
+      ${profile.role === 'seller' || profile.role === 'courier' ? `
+        <div class="studio-card">
+          <div class="studio-card-head">
+            <div>
+              <div class="studio-card-title">⚙️ Ish rejimi va limitlar</div>
+              <div class="studio-card-sub">Kunlik yuklama va buyurtma qabul qilish</div>
+            </div>
+          </div>
+          <div class="uz-form-group">
+            <div class="uz-field">
+              <label>Kunlik buyurtma limiti (0 = cheksiz)</label>
+              <input id="profileLimit" type="number" min="0" value="${profile.daily_order_limit || 0}">
+            </div>
+            <div class="uz-switch-row">
+              <div>
+                <b>Buyurtmalar qabul qilish</b>
+                <small>O‘chirilsa yangi buyurtmalar vaqtincha to‘xtaydi</small>
+              </div>
+              <label class="switch">
+                <input id="profileOrdersEnabled" type="checkbox" ${profile.orders_enabled ? 'checked' : ''}>
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      <button class="btn-primary" id="saveProfileBtn" style="margin-top:2px;">✓ Profil ma’lumotlarini saqlash</button>
     `;
+    const pPhoneEl = document.getElementById('profilePhone');
+    if(pPhoneEl) pPhoneEl.oninput = formatPhoneInput;
     document.getElementById('getProfileLocation').onclick = ()=>requestLiveLocation({
       loadingText: 'Lokatsiya olinmoqda...',
       onSuccess: (coords) => {
@@ -2769,12 +3067,12 @@ async function loadSellerProfile(){
           payload.orders_enabled = document.getElementById('profileOrdersEnabled').checked;
         }
         await api('/api/admins/profile', {method:'PATCH', body: JSON.stringify(payload)});
-        showToast('Profil saqlandi');
+        showToast('Profil saqlandi ✓');
         loadSellerProfile();
       }catch(e){ showToast(e.message); }
     };
   }catch(e){
-    box.innerHTML = `<div class="empty-state"><div class="big">⚠️</div>Profil ma'lumotlari yuklanmadi.<br><small>${e.message}</small></div>`;
+    box.innerHTML = `<div class="studio-card"><div class="empty-state"><div class="big">⚠️</div>Profil ma’lumotlari yuklanmadi.<br><small>${escapeHtml(e.message)}</small></div></div>`;
   }
 }
 
@@ -2886,6 +3184,8 @@ async function openProductEditor(id){
   }
   drawProductEditor(p);
   document.getElementById('overlay').classList.add('show');
+  pushNav();
+  updateBackButtons();
 }
 
 async function compressImageForUpload(file){
@@ -2908,56 +3208,111 @@ async function compressImageForUpload(file){
 }
 
 function drawProductEditor(p){
-  document.getElementById('sheet').innerHTML = `
-    <button class="close" id="closeSheet">✕</button>
-    <h2>${editingProductId ? "Mahsulotni tahrirlash" : "Yangi mahsulot"}</h2>
-    <div class="sub">Kategoriya, narx, rasm va tavsifni kiriting</div>
-    <div class="field-label">Nomi</div>
-    <input type="text" id="pName" value="${escapeHtml(p.name||'')}" placeholder="Masalan: Ipak ko'ylak">
-    <div class="field-label">Kategoriya</div>
-    <div class="uz-cat-pick-grid">
-      ${categories.map(c=>`
-        <button type="button" class="uz-cat-pick ${p.category===c.slug?'selected':''}" data-catv="${escapeHtml(c.slug)}">
-          <div class="uz-cat-pick-thumb">${categoryThumbHtml(c.slug, c.icon)}</div>
-          <span>${escapeHtml(c.name)}</span>
-        </button>`).join('')}
+  const sheetEl = document.getElementById('sheet');
+  sheetEl.classList.add('uz-canvas');
+  sheetEl.innerHTML = `
+    <div class="uz-co-header">
+      <button type="button" id="closeSheet" aria-label="Orqaga">‹</button>
+      <h2>${editingProductId ? "Mahsulotni tahrirlash" : "Yangi mahsulot"}</h2>
     </div>
-    ${isAdmin ? `<div class="field-label">Sotuvchi</div><select id="pSeller" style="width:100%;padding:11px;border:1.5px solid var(--market-line);border-radius:12px;"><option value="">Biriktirilmagan</option>${admins.filter(a=>a.role==='seller').map(a=>`<option value="${a.id}" ${p.seller_id===a.id?'selected':''}>${a.full_name || a.telegram_user_id}${a.orders_enabled?'':' (muzlatilgan)'}</option>`).join('')}</select>` : ''}
-    <div class="field-label">Asosiy rasm (yuklang yoki URL)</div>
-    <div class="uz-editor-photo-box">
-      <div class="uz-editor-photo-preview" id="pImagePreview">${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="">` : (p.emoji || '📸')}</div>
-      <div style="flex:1;min-width:0;">
-        <input type="file" id="pImageFile" accept="image/*" style="padding:8px;">
-        <div style="font-size:11px;color:var(--muted);margin-top:4px;">Katta rasmlar avtomatik siqilib platformaga saqlanadi</div>
+    <div class="uz-co-body">
+      <section class="uz-pd-card">
+        <div class="uz-sec-h">1. Asosiy ma’lumotlar</div>
+        <div class="uz-form-group">
+          <div class="uz-field">
+            <label>Mahsulot nomi</label>
+            <input type="text" id="pName" value="${escapeHtml(p.name||'')}" placeholder="Masalan: Ipak ko'ylak">
+          </div>
+          ${isAdmin ? `
+            <div class="uz-field">
+              <label>Sotuvchi</label>
+              <select id="pSeller"><option value="">Biriktirilmagan</option>${admins.filter(a=>a.role==='seller').map(a=>`<option value="${a.id}" ${p.seller_id===a.id?'selected':''}>${escapeHtml(a.full_name || String(a.telegram_user_id))}${a.orders_enabled?'':' (muzlatilgan)'}</option>`).join('')}</select>
+            </div>` : ''}
+          <div class="uz-field">
+            <label>Tavsif</label>
+            <textarea id="pDesc" placeholder="Qisqacha tavsif, mato va tarkib">${escapeHtml(p.description||'')}</textarea>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 90px;gap:8px;">
+            <div class="uz-field">
+              <label>O‘lcham jadvali (ixtiyoriy)</label>
+              <input type="text" id="pSizeGuide" value="${escapeHtml(p.size_guide||'')}" placeholder="S: 88sm, M: 92sm...">
+            </div>
+            <div class="uz-field">
+              <label>Emoji</label>
+              <input type="text" id="pEmoji" value="${escapeHtml(p.emoji||'👗')}" placeholder="👗">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="uz-pd-card">
+        <div class="uz-sec-h">2. Kategoriya</div>
+        <div class="uz-cat-pick-grid">
+          ${categories.map(c=>`
+            <button type="button" class="uz-cat-pick ${p.category===c.slug?'selected':''}" data-catv="${escapeHtml(c.slug)}">
+              <div class="uz-cat-pick-thumb">${categoryThumbHtml(c.slug, c.icon)}</div>
+              <span>${escapeHtml(c.name)}</span>
+            </button>`).join('')}
+        </div>
+      </section>
+
+      <section class="uz-pd-card">
+        <div class="uz-sec-h">3. Mahsulot rasmlari</div>
+        <div class="uz-editor-photo-box">
+          <div class="uz-editor-photo-preview" id="pImagePreview">${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="">` : (p.emoji || '📸')}</div>
+          <div style="flex:1;min-width:0;">
+            <input type="file" id="pImageFile" accept="image/*" style="padding:8px;">
+            <div style="font-size:11px;color:var(--muted);margin-top:4px;">Katta rasmlar avtomatik siqilib platformaga saqlanadi</div>
+          </div>
+        </div>
+        <div class="uz-form-group">
+          <div class="uz-field">
+            <label>Asosiy rasm havolasi</label>
+            <input type="text" id="pImage" value="${escapeHtml(p.image_url||'')}" placeholder="/product-images/... yoki https://...">
+          </div>
+          <div class="uz-field">
+            <label>Qo‘shimcha rasmlar (vergul bilan)</label>
+            <input type="text" id="pImages" value="" placeholder="https://.../2.jpg, https://.../3.jpg">
+          </div>
+          ${(p.images||[]).length ? `<div class="oitem">${p.images.map(i=>`<span style="display:inline-flex;align-items:center;gap:4px;margin:2px 4px 2px 0;">🖼️ <button type="button" class="icon-btn danger" data-delete-extra-image="${i.id}">✕</button></span>`).join('')}</div>` : ''}
+        </div>
+      </section>
+
+      <section class="uz-pd-card">
+        <div class="uz-sec-h">4. Variantlar va narxlar</div>
+        <div class="variant-head"><span>${p.category==='kiyim' ? "O'lcham" : "Hajm"}</span><span>Rang</span><span>Narx</span><span>Eski narx</span><span>Soni</span><span></span></div>
+        <div id="variantWrap"></div>
+        <button type="button" class="uz-gray-btn" id="addVariant" style="margin-top:8px;">+ Variant qo‘shish</button>
+      </section>
+
+      ${!editingProductId ? `
+        <section class="uz-pd-card">
+          <div class="uz-sec-h">5. Kanalga avto-post</div>
+          <div class="uz-switch-row" style="margin-bottom:10px;">
+            <div>
+              <b>📣 Kanal / guruhga joylash</b>
+              <small>Saqlanganda rasmli copywriting post ketadi</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="pPublishChannel" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <select id="pPostStyle">
+            <option value="sales">🔥 Sotuvchan uslub (AIDA — chegirma, foyda, chaqiriq)</option>
+            <option value="premium">💎 Nafis butik uslubi (chiroyli sitata bilan)</option>
+            <option value="minimal">⚡ Qisqa minimal uslub (tez o‘qiladigan)</option>
+          </select>
+        </section>` : ''}
+
+      ${editingProductId && isAdmin ? `<button type="button" class="btn-ghost" id="deleteInline" style="width:100%;">🗑 Mahsulotni o‘chirish</button>` : ''}
+    </div>
+
+    <div class="uz-pd-sticky">
+      <div class="uz-pd-cta-wrap">
+        <button type="button" class="btn-primary" id="saveProduct" style="margin-top:0;">✓ Mahsulotni saqlash</button>
       </div>
     </div>
-    <input type="text" id="pImage" value="${escapeHtml(p.image_url||'')}" placeholder="/product-images/... yoki https://...">
-    <div class="field-label">Qo'shimcha rasmlar (URL, vergul bilan)</div>
-    <input type="text" id="pImages" value="" placeholder="Yangi rasm URLlarini vergul bilan kiriting">
-    ${(p.images||[]).length ? `<div class="oitem" style="margin-top:8px;">${p.images.map(i=>`<span style="display:inline-flex;align-items:center;gap:4px;margin:2px 4px 2px 0;">🖼️ <button type="button" class="icon-btn" data-delete-extra-image="${i.id}">✕</button></span>`).join('')}</div>` : ''}
-    <div class="field-label">O'lcham jadvali (HTML yoki matn, ixtiyoriy)</div>
-    <textarea id="pSizeGuide" placeholder="<table><tr><th>O'lcham</th><th>Ko'krak</th></tr>...">${p.size_guide||''}</textarea>
-    <div class="field-label">Emoji / belgi (agar rasm bo'lmasa)</div>
-    <input type="text" id="pEmoji" value="${p.emoji||'👗'}" placeholder="👗">
-    <div class="field-label">Tavsif</div>
-    <textarea id="pDesc" placeholder="Qisqacha tavsif, tarkib/mato">${p.description||''}</textarea>
-    <div class="field-label">${p.category==='kiyim' ? "O'lcham, rang, narx, eski narx va soni" : "Hajm, rang, narx, eski narx va soni"}</div>
-    <div class="variant-head"><span>${p.category==='kiyim' ? "O'lcham" : "Hajm"}</span><span>Rang</span><span>Narx</span><span>Eski narx</span><span>Soni</span><span></span></div>
-    <div id="variantWrap"></div>
-    <button class="btn-secondary" id="addVariant">+ Qator qo'shish</button>
-    ${!editingProductId ? `
-      <label style="display:flex;align-items:center;gap:10px;margin:12px 0 6px;font-size:12.5px;color:var(--ink);font-weight:600;">
-        <input type="checkbox" id="pPublishChannel" checked style="width:auto;margin:0;">
-        📣 Kanal / guruhga avtomatik copywriting post joylash
-      </label>
-      <select id="pPostStyle" style="width:100%;padding:10px 12px;border:1.5px solid var(--market-line);border-radius:12px;margin-bottom:10px;font-size:12.5px;">
-        <option value="sales">🔥 Sotuvchan uslub (AIDA — chegirma, foyda, chaqiriq)</option>
-        <option value="premium">💎 Nafis butik uslubi (chiroyli sitata bilan)</option>
-        <option value="minimal">⚡ Qisqa minimal uslub (tez o'qiladigan)</option>
-      </select>
-    ` : ''}
-    <button class="btn-primary" id="saveProduct">Saqlash</button>
-    ${editingProductId && isAdmin ? `<button class="btn-ghost" id="deleteInline" style="margin-top:12px; width:100%;">Mahsulotni o'chirish</button>` : ''}
   `;
   function drawVariants(){
     document.getElementById('variantWrap').innerHTML = p.variants.map((v,idx)=>`
@@ -3114,10 +3469,10 @@ function renderFaq(){
         <div class="faq-a">${f.a}</div>
       </div>`).join('')}
     <div class="field-label" style="margin-top:14px;">Aloqa</div>
-    <div style="background:var(--market-soft);border-radius:12px;padding:12px;font-size:12.5px;line-height:1.7;">
-      📞 <b>+998 90 000 00 00</b><br>
-      ✉️ telegram: <b>@nozanin_shop</b><br>
-      📍 Toshkent sh., Chilonzor tumani
+    <div style="background:var(--surface-2);border-radius:14px;padding:12px;font-size:13px;line-height:1.7;">
+      📞 <b>${escapeHtml(storeSettings.phone || '+998 90 000 00 00')}</b><br>
+      💬 Telegram: <b>${escapeHtml(storeSettings.telegram_username || '@Tez_ShopBot')}</b><br>
+      📍 ${escapeHtml(storeSettings.address || 'Toshkent')}
     </div>
     <button class="btn-primary" id="faqCloseBtn">Yopish</button>
   `;
@@ -3150,10 +3505,17 @@ function bindEvents(){
   window.addEventListener('popstate', ()=>{
     if(canGoBack()) goBack();
   });
-  document.getElementById('staffMenuBtn').onclick = ()=>{
-    const menu = document.getElementById('staffMenu');
-    menu.classList.add('show');
-    menu.setAttribute('aria-hidden', 'false');
+  document.getElementById('staffMenuBtn').onclick = openStaffMenu;
+  const closeDrawerBtn = document.getElementById('closeStaffMenuBtn');
+  if(closeDrawerBtn) closeDrawerBtn.onclick = closeStaffMenu;
+  const drawerShopBtn = document.getElementById('drawerGoShopBtn');
+  if(drawerShopBtn) drawerShopBtn.onclick = ()=>{
+    closeStaffMenu();
+    sellerMode = false;
+    marketTab = 'home';
+    profileSection = 'main';
+    render();
+    updateMarketNav();
   };
   document.getElementById('modeToggle').onclick = toggleSellerMode;
   document.getElementById('openCartBtn').onclick = openCart;

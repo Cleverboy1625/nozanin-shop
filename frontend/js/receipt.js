@@ -44,6 +44,7 @@ function openOrderReceipt(orderId) {
     </div>
   `;
   document.getElementById('overlay').classList.add('show');
+  if (typeof updateBackButtons === 'function') updateBackButtons();
   document.getElementById('closeSheet').onclick = closeSheet;
   document.getElementById('printReceiptBtn').onclick = () => window.print();
   document.getElementById('tgReceiptBtn').onclick = async () => {

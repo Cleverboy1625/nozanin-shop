@@ -121,6 +121,7 @@ async function openPostStudio(productId) {
   try {
     await loadStyle('sales');
     document.getElementById('overlay').classList.add('show');
+    if (typeof updateBackButtons === 'function') updateBackButtons();
   } catch (e) {
     showToast(e.message);
   }

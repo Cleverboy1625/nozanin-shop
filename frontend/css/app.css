@@ -177,7 +177,8 @@ a {
   cursor: pointer;
   flex-shrink: 0;
 }
-.menu-btn.show {
+.menu-btn.show,
+.menu-btn.visible {
   display: grid;
 }
 
@@ -347,50 +348,155 @@ a {
 .search-suggest {
   display: none;
   position: absolute;
-  left: 14px;
-  right: 14px;
-  top: calc(100% - 4px);
+  left: 10px;
+  right: 10px;
+  top: calc(100% + 2px);
   background: #fff;
-  border-radius: 16px;
+  border-radius: 20px;
   border: 1px solid var(--line);
-  box-shadow: 0 14px 36px rgba(17, 24, 39, 0.12);
-  padding: 12px;
-  z-index: 60;
+  box-shadow: 0 18px 44px rgba(17, 24, 39, 0.14);
+  padding: 14px;
+  z-index: 70;
+  max-height: 72vh;
+  overflow-y: auto;
 }
 .search-suggest.show {
   display: block;
 }
-.ss-head {
+.suggest-head, .ss-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--muted);
-  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 9px;
 }
-.ss-head button {
+.suggest-head button, .ss-head button {
   background: none;
   border: 0;
   color: var(--uzum);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
   cursor: pointer;
 }
-.ss-pills {
+.suggest-chips, .ss-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 7px;
 }
-.ss-pill {
+.suggest-chip, .ss-pill {
   border: 0;
   background: var(--surface-2);
   color: var(--ink);
   font-size: 12.5px;
-  font-weight: 500;
-  padding: 6px 11px;
+  font-weight: 600;
+  padding: 7px 12px;
   border-radius: 999px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.suggest-chip:active {
+  background: var(--uzum-soft);
+  color: var(--uzum);
+}
+.suggest-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.suggest-cat-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+.suggest-cat-card:active {
+  border-color: var(--uzum);
+  background: var(--uzum-soft);
+}
+.suggest-cat-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+.suggest-cat-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.suggest-cat-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.suggest-cat-cnt {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.suggest-prod-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.suggest-prod-row::-webkit-scrollbar {
+  display: none;
+}
+.suggest-prod-chip {
+  flex: 0 0 156px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.suggest-prod-chip img {
+  width: 36px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.suggest-prod-chip b {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.suggest-prod-chip span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--uzum);
 }
 
 /* ==================== MAIN WRAP & SECTION CARDS ==================== */
@@ -2774,54 +2880,315 @@ textarea {
   transform: translateX(20px);
 }
 
-/* Staff Drawer */
+/* Modern 3-Line Slide-Out Studio Drawer */
 .staff-menu {
   position: fixed;
   inset: 0;
-  background: rgba(17, 24, 39, 0.45);
-  z-index: 150;
+  background: rgba(17, 24, 39, 0.5);
+  backdrop-filter: blur(4px);
+  z-index: 200;
   display: none;
 }
 .staff-menu.show {
   display: flex;
 }
 .staff-drawer {
-  width: 280px;
-  max-width: 84vw;
+  width: 304px;
+  max-width: 86vw;
   height: 100%;
-  background: #fff;
-  padding: 18px 14px;
-  overflow-y: auto;
-  border-radius: 0 22px 22px 0;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 0 24px 24px 0;
+  box-shadow: 12px 0 40px rgba(0, 0, 0, 0.22);
+  animation: drawerSlide 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.staff-drawer h2 {
-  font-size: 18px;
+@keyframes drawerSlide {
+  from { transform: translateX(-28px); opacity: 0.7; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.drawer-head {
+  background: var(--uzum-grad);
+  color: #fff;
+  padding: 18px 16px 20px;
+  border-radius: 0 24px 20px 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: relative;
+}
+.drawer-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 20px;
   font-weight: 800;
-  color: var(--uzum);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
 }
-.staff-drawer .role {
+.drawer-head h2 {
+  font-size: 17px;
+  font-weight: 800;
+  color: #fff;
+  margin: 0;
+}
+.drawer-head .role {
   font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+  margin: 2px 0 0;
+}
+.drawer-close {
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.drawer-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 10px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.drawer-group {
+  background: var(--surface);
+  border-radius: 18px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.drawer-group-title {
+  font-size: 10.5px;
+  font-weight: 800;
   color: var(--muted);
-  margin-bottom: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 6px 10px 4px;
 }
 .staff-link {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 11px 12px;
+  gap: 11px;
+  padding: 10px 11px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 13px;
   background: transparent;
   color: var(--ink);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
+  transition: background 0.12s, color 0.12s;
+}
+.staff-link .mi {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.staff-link .mlbl {
+  flex: 1;
+  min-width: 0;
+}
+.staff-link .mbadge {
+  background: var(--uzum);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
 }
 .staff-link:hover {
+  background: var(--surface-2);
+}
+.staff-link.active {
   background: var(--uzum-soft);
   color: var(--uzum);
+  font-weight: 700;
+}
+.staff-link.active .mi {
+  background: var(--uzum);
+  color: #fff;
+}
+.drawer-foot {
+  padding: 10px 12px 14px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+/* Studio Profile, Team, Funnel & Receipt Cards */
+.uz-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.uz-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.uz-field label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.uz-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.uz-switch-row b {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.uz-switch-row small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.team-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.team-avatar.admin { background: var(--uzum-soft); color: var(--uzum); }
+.team-avatar.seller { background: #DBEAFE; color: #1D4ED8; }
+.team-avatar.courier { background: #DCFCE7; color: #15803D; }
+
+.funnel-row {
+  margin-bottom: 10px;
+}
+.funnel-row:last-child {
+  margin-bottom: 0;
+}
+.funnel-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 5px;
+}
+.funnel-track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.funnel-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--uzum-grad);
+}
+
+.rank-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: var(--uzum-soft);
+  color: var(--uzum);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+
+/* Electronic Receipt Modal */
+.receipt-card {
+  background: var(--surface-2);
+  border-radius: 18px;
+  padding: 16px;
+  border: 1px dashed #CFD3DE;
+  margin: 10px 0 14px;
+}
+.receipt-head {
+  text-align: center;
+  padding-bottom: 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed #CFD3DE;
+}
+.receipt-head h3 {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.receipt-head p {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.receipt-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.receipt-row strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.receipt-divider {
+  border-top: 1px dashed #CFD3DE;
+  margin: 9px 0;
+}
+.receipt-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+  padding-top: 6px;
+}
+.receipt-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.receipt-actions .btn-primary,
+.receipt-actions .btn-secondary {
+  margin-top: 0;
+}
+
+@media print {
+  body * { visibility: hidden; }
+  #receiptPrintArea, #receiptPrintArea * { visibility: visible; }
+  #receiptPrintArea { position: fixed; inset: 16px; border: 1px solid #000; background: #fff; }
 }
 
 /* Product Editor Variants & Misc */
