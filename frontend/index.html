@@ -20,6 +20,7 @@
 
 <div class="topbar">
   <div class="brand">
+    <button class="global-back-btn" id="globalBackBtn" type="button" aria-label="Orqaga" title="Orqaga">‹</button>
     <button class="menu-btn" id="staffMenuBtn" type="button" aria-label="Menyu">☰</button>
     <div class="brand-sign">
       <div class="brand-logo">M</div>
@@ -509,6 +510,123 @@ function allColors(){
   return [...set];
 }
 
+/* =============== UNIVERSAL BACK NAVIGATION =============== */
+const navHistory = [];
+
+function snapshotNav(){
+  return { sellerMode, sellerTab, marketTab, activeCategory, profileSection, searchQuery };
+}
+
+function pushNav(){
+  const snap = snapshotNav();
+  const last = navHistory[navHistory.length - 1];
+  if(!last || JSON.stringify(last) !== JSON.stringify(snap)){
+    navHistory.push(snap);
+    if(navHistory.length > 30) navHistory.shift();
+  }
+  try{ window.history.pushState({ mahliyo: true, depth: navHistory.length }, ''); }catch(e){}
+}
+
+function canGoBack(){
+  const iv = document.getElementById('imageViewer');
+  if(iv && iv.classList.contains('show')) return true;
+  if(document.getElementById('staffMenu')?.classList.contains('show')) return true;
+  if(document.getElementById('overlay')?.classList.contains('show')) return true;
+  if(sellerMode) return true;
+  if(marketTab === 'profile' && profileSection !== 'main') return true;
+  if(searchQuery.trim()) return true;
+  if(marketTab === 'catalog' && activeCategory !== 'hammasi') return true;
+  if(marketTab !== 'home') return true;
+  return false;
+}
+
+function updateBackButtons(){
+  const show = canGoBack();
+  const btn = document.getElementById('globalBackBtn');
+  if(btn) btn.classList.toggle('show', show && !sellerMode);
+  try{
+    if(tg?.BackButton){
+      if(show) tg.BackButton.show();
+      else tg.BackButton.hide();
+    }
+  }catch(e){}
+}
+
+function goBack(){
+  const iv = document.getElementById('imageViewer');
+  if(iv && iv.classList.contains('show')){
+    iv.classList.remove('show');
+    setTimeout(()=>iv.remove(), 200);
+    updateBackButtons();
+    return;
+  }
+  if(document.getElementById('staffMenu')?.classList.contains('show')){
+    closeStaffMenu();
+    updateBackButtons();
+    return;
+  }
+  if(document.getElementById('overlay')?.classList.contains('show')){
+    closeSheet();
+    updateBackButtons();
+    return;
+  }
+  if(sellerMode){
+    const prev = navHistory.pop();
+    if(prev && prev.sellerMode && prev.sellerTab !== sellerTab){
+      sellerTab = prev.sellerTab;
+      renderSeller();
+      updateBackButtons();
+      return;
+    }
+    sellerMode = false;
+    if(prev && !prev.sellerMode){
+      marketTab = prev.marketTab || 'home';
+      activeCategory = prev.activeCategory || 'hammasi';
+      profileSection = prev.profileSection || 'main';
+    } else {
+      marketTab = 'home';
+      profileSection = 'main';
+    }
+    render();
+    updateMarketNav();
+    return;
+  }
+  if(marketTab === 'profile' && profileSection !== 'main'){
+    profileSection = 'main';
+    renderCustomer();
+    updateBackButtons();
+    return;
+  }
+  if(searchQuery.trim()){
+    searchQuery = '';
+    const inp = document.getElementById('productSearch');
+    if(inp) inp.value = '';
+    document.getElementById('clearSearchBtn')?.classList.remove('show');
+    renderCustomer();
+    updateBackButtons();
+    return;
+  }
+  if(marketTab === 'catalog' && activeCategory !== 'hammasi'){
+    activeCategory = 'hammasi';
+    renderCustomer();
+    updateBackButtons();
+    return;
+  }
+  const prev = navHistory.pop();
+  if(prev && !prev.sellerMode && (prev.marketTab !== marketTab || prev.activeCategory !== activeCategory)){
+    marketTab = prev.marketTab || 'home';
+    activeCategory = prev.activeCategory || 'hammasi';
+    profileSection = prev.profileSection || 'main';
+  } else {
+    marketTab = 'home';
+    activeCategory = 'hammasi';
+    profileSection = 'main';
+  }
+  renderCustomer();
+  updateMarketNav();
+  updateBackButtons();
+}
+
 /* =============== RENDER =============== */
 function render(){
   if(!sellerMode && marketTab !== 'profile') profileSection = 'main';
@@ -523,6 +641,7 @@ function render(){
   const modeToggle = document.getElementById('modeToggle');
   modeToggle.style.display = (isAdmin || isSeller) ? 'inline-flex' : 'none';
   modeToggle.textContent = sellerMode ? "🛍️ Do'kon" : (isAdmin ? "🔑 Admin" : "🏪 Sotuvchi");
+  updateBackButtons();
 }
 
 function renderStaffMenu(){
@@ -549,6 +668,7 @@ function closeStaffMenu(){ document.getElementById('staffMenu').classList.remove
 
 function renderCustomer(){
   document.body.classList.toggle('profile-page', !sellerMode && marketTab === 'profile' && profileSection === 'main');
+  updateBackButtons();
 
   if(marketTab==='cart'){
     const total = cart.reduce((s,i)=>s+i.price*i.qty,0);
@@ -556,9 +676,12 @@ function renderCustomer(){
     document.getElementById('customerView').innerHTML = `
       <main class="market-wrap">
         <div class="uz-cart-head">
-          <div>
-            <h2>Savat</h2>
-            <div style="font-size:12px;color:var(--muted);margin-top:2px;">${totalCount ? `${totalCount} ta mahsulot tanlandi` : 'Savat hozircha bo‘sh'}</div>
+          <div class="uz-head-left">
+            <button type="button" class="uz-page-back" data-go-back aria-label="Orqaga">‹</button>
+            <div>
+              <h2>Savat</h2>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;">${totalCount ? `${totalCount} ta mahsulot tanlandi` : 'Savat hozircha bo‘sh'}</div>
+            </div>
           </div>
           ${cart.length ? `<button class="uz-cart-clear" type="button" id="clearCartBtn">🗑 O‘chirish</button>` : `<button class="market-more" type="button" data-close-cart>Do‘konga →</button>`}
         </div>
@@ -658,11 +781,11 @@ function renderCustomer(){
   // Orders page for customers (separate view, not bottom sheet)
   if(marketTab==='orders'){
     if(!orders || orders.length===0){
-      document.getElementById('customerView').innerHTML = `<main class="market-wrap"><section class="market-section"><div class="market-section-head"><div class="market-section-title">${t('my_orders')}</div></div><div class="empty-state"><div class="big">📭</div>${t('empty_orders')}</div></section></main>`; return;
+      document.getElementById('customerView').innerHTML = `<main class="market-wrap"><div class="uz-cart-head"><div class="uz-head-left"><button type="button" class="uz-page-back" data-go-back aria-label="Orqaga">‹</button><h2>${t('my_orders')}</h2></div></div><section class="market-section"><div class="empty-state"><div class="big">📭</div>${t('empty_orders')}</div></section></main>`; return;
     }
     document.getElementById('customerView').innerHTML = `
       <main class="market-wrap">
-        <div class="uz-cart-head"><h2>${t('my_orders')}</h2><span style="font-size:13px;color:var(--muted);font-weight:600;">${orders.length} ta</span></div>
+        <div class="uz-cart-head"><div class="uz-head-left"><button type="button" class="uz-page-back" data-go-back aria-label="Orqaga">‹</button><h2>${t('my_orders')}</h2></div><span style="font-size:13px;color:var(--muted);font-weight:600;">${orders.length} ta</span></div>
         ${orders.map(o=>`<div class="order-card"><div class="ohead"><span>№ ${o.id.slice(0,8)} · ${new Date(o.created_at).toLocaleString(currentLang==='ru'?'ru-RU':'uz-UZ',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span><span class="status-pill status-${o.status}">${statusText(o.status)}</span></div><div class="oitem"><b>${escapeHtml(o.customer_name)}</b> · ${escapeHtml(o.customer_phone)}</div><div class="oitem">${escapeHtml(o.customer_address || '')}</div>${trackTimeline(o)}${o.items.map(i=>`<div class="oitem">• ${escapeHtml(i.product_name)} (${escapeHtml(i.variant_label)}) × ${i.qty} — ${money(i.price*i.qty)}</div>`).join('')}${o.discount_amount?`<div class="oitem" style="color:var(--uzum-pink);font-weight:700;">Chegirma: -${money(o.discount_amount)}</div>`:''}<div class="oitem" style="margin-top:6px;font-weight:800;font-size:15px;color:var(--ink)">${t('total')}: ${money(o.total)}</div><div class="order-btn-row"><button class="btn-secondary" data-open-receipt="${o.id}">${t('receipt_btn')}</button>${canCancelOrder(o) ? `<button class="btn-ghost cancel-order-btn" data-cancel-order="${o.id}">Bekor qilish</button>` : ''}</div></div>`).join('')}
       </main>`;
     document.querySelectorAll('[data-open-receipt]').forEach(button=>button.onclick=()=>openOrderReceipt(button.dataset.openReceipt));
@@ -782,6 +905,7 @@ function renderCustomer(){
       <main class="profile-shell">
         <header class="uz-prof-hero">
           <div class="uz-prof-top">
+            <button class="uz-prof-gear" type="button" data-go-back aria-label="Orqaga" style="font-size:20px;font-weight:700;">‹</button>
             <h1>Profil</h1>
             <button class="uz-prof-gear" type="button" data-profile-target="setting" aria-label="Sozlamalar">
               <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -1025,9 +1149,9 @@ function renderCustomer(){
 
       <section class="market-section transparent" id="productsSection">
         <div class="market-section-head">
-          <div class="market-section-title">
-            ${marketTab==='catalog' && activeCategory!=='hammasi' && !query ? `<button type="button" class="profile-back" id="backToCatalogDirs" style="margin-right:8px;vertical-align:middle;">‹</button>` : ''}
-            ${marketTab==='favorites' ? t('favorites_title') : query ? `«${escapeHtml(searchQuery)}»` : activeCategory==='hammasi' ? (marketTab==='home' ? t('popular_products') : t('all_products')) : categoryLabel(activeCategory)}
+          <div class="market-section-title uz-head-left">
+            ${marketTab!=='home' ? `<button type="button" class="uz-page-back" data-go-back aria-label="Orqaga">‹</button>` : ''}
+            <span>${marketTab==='favorites' ? t('favorites_title') : query ? `«${escapeHtml(searchQuery)}»` : activeCategory==='hammasi' ? (marketTab==='home' ? t('popular_products') : t('all_products')) : categoryLabel(activeCategory)}</span>
           </div>
           ${marketTab==='home' ? `<button class="market-more" type="button" data-open-catalog>${t('nav_catalog')} ›</button>` : ''}
         </div>
@@ -1066,7 +1190,7 @@ function renderCustomer(){
 
   const backCatBtn = document.getElementById('backToCatalogDirs');
   if(backCatBtn) backCatBtn.onclick = ()=>{ activeCategory = 'hammasi'; renderCustomer(); };
-  document.querySelectorAll('[data-cat]').forEach(el=>{ el.onclick = ()=>{ activeCategory = el.dataset.cat; if(marketTab!=='catalog' && marketTab!=='favorites') marketTab='catalog'; renderCustomer(); updateMarketNav(); }; });
+  document.querySelectorAll('[data-cat]').forEach(el=>{ el.onclick = ()=>{ pushNav(); activeCategory = el.dataset.cat; if(marketTab!=='catalog' && marketTab!=='favorites') marketTab='catalog'; renderCustomer(); updateMarketNav(); }; });
   document.querySelectorAll('[data-mobile-cat]').forEach(el=>{ el.onclick=()=>{activeCategory=el.dataset.mobileCat;renderCustomer();}; });
   document.querySelectorAll('[data-open]').forEach(el=>{ el.onclick = async ()=>{ const id = el.dataset.open; try{ const prod = await api(`/api/products/${id}`);
     const idx = products.findIndex(p=>p.id===prod.id); if(idx===-1) products.push(prod); else products[idx] = prod; openProduct(prod.id);
@@ -1079,8 +1203,8 @@ function renderCustomer(){
       showToast('Mahsulotni yuklashda xato: '+(e.message||e));
     }
   }; });
-  document.querySelectorAll('[data-open-catalog]').forEach(el=> el.onclick = ()=>{ marketTab='catalog'; activeCategory='hammasi'; renderCustomer(); updateMarketNav(); });
-  document.querySelectorAll('[data-market-tab]').forEach(b=>{ b.onclick = ()=>{ marketTab=b.dataset.marketTab; if(marketTab!=='favorites') activeCategory='hammasi'; renderCustomer(); updateMarketNav(); }; });
+  document.querySelectorAll('[data-open-catalog]').forEach(el=> el.onclick = ()=>{ pushNav(); marketTab='catalog'; activeCategory='hammasi'; renderCustomer(); updateMarketNav(); });
+  document.querySelectorAll('[data-market-tab]').forEach(b=>{ b.onclick = ()=>{ if(b.dataset.marketTab !== marketTab) pushNav(); marketTab=b.dataset.marketTab; if(marketTab!=='favorites') activeCategory='hammasi'; renderCustomer(); updateMarketNav(); }; });
   const productsButton = document.querySelector('[data-scroll-products]');
   if(productsButton) productsButton.onclick = ()=> document.getElementById('productsSection').scrollIntoView({behavior:'smooth', block:'start'});
 
@@ -1582,6 +1706,8 @@ function openProduct(id){
   }
   draw();
   document.getElementById('overlay').classList.add('show');
+  pushNav();
+  updateBackButtons();
   if(detailRefreshInterval) clearInterval(detailRefreshInterval);
   detailRefreshInterval = setInterval(async ()=>{
     try{ const fresh = await api(`/api/products/${currentProduct.id}`); currentProduct = Object.assign(currentProduct || {}, fresh); draw(); }catch(e){}
@@ -1612,6 +1738,7 @@ function closeSheet(){
   document.getElementById('sheet').classList.remove('uz-canvas');
   if(detailRefreshInterval){ clearInterval(detailRefreshInterval); detailRefreshInterval=null; }
   if(currentProduct && productSockets[currentProduct.id]){ try{ productSockets[currentProduct.id].close(); }catch(e){} delete productSockets[currentProduct.id]; }
+  updateBackButtons();
 }
 
 function openImageViewer(startIdx){
@@ -1639,11 +1766,12 @@ function openImageViewer(startIdx){
 
 
 /* =============== SAVAT =============== */
-function openCart(){ marketTab='cart'; render(); }
+function openCart(){ if(marketTab !== 'cart') pushNav(); marketTab='cart'; render(); }
 
 function closeCart(){ marketTab='home'; render(); }
 
 async function openOrdersPage(){
+  if(marketTab !== 'orders') pushNav();
   marketTab='orders';
   render();
   try{
@@ -1793,6 +1921,8 @@ function openCheckout(){
   `;
   document.getElementById('closeSheet').onclick = closeSheet;
   document.getElementById('overlay').classList.add('show');
+  pushNav();
+  updateBackButtons();
   document.querySelectorAll('[data-deliv]').forEach(btn=>{
     btn.onclick = ()=>{
       deliveryMethod = btn.dataset.deliv;
@@ -1949,6 +2079,7 @@ function formatPhoneInput(event){
 
 /* =============== SOTUVCHI PANELI =============== */
 function toggleSellerMode(){
+  pushNav();
   sellerMode = !sellerMode;
   if(sellerMode) {
     sellerTab = isAdmin ? 'dashboard' : 'mahsulot';
@@ -2037,17 +2168,14 @@ function renderSeller(){
     menu.setAttribute('aria-hidden', 'false');
   };
   document.querySelectorAll('[data-seller-back]').forEach(button => {
-    button.onclick = () => {
-      sellerMode = false;
-      profileSection = 'main';
-      marketTab = 'home';
-      render();
-    };
+    button.onclick = () => goBack();
   });
   document.querySelectorAll('[data-seller-tab]').forEach(button => {
     button.onclick = () => {
+      pushNav();
       sellerTab = button.dataset.sellerTab;
       renderSeller();
+      updateBackButtons();
     };
   });
   if(sellerTab==='mahsulot'){
@@ -2925,6 +3053,19 @@ function bindEvents(){
     await setAppLang(next, true);
     showToast(t('lang_changed'));
   };
+  const globalBackBtn = document.getElementById('globalBackBtn');
+  if(globalBackBtn) globalBackBtn.onclick = goBack;
+  document.addEventListener('click', (event)=>{
+    const backEl = event.target.closest('[data-go-back]');
+    if(backEl){
+      event.preventDefault();
+      goBack();
+    }
+  });
+  try{ tg?.BackButton?.onClick(goBack); }catch(e){}
+  window.addEventListener('popstate', ()=>{
+    if(canGoBack()) goBack();
+  });
   document.getElementById('staffMenuBtn').onclick = ()=>{
     const menu = document.getElementById('staffMenu');
     menu.classList.add('show');
@@ -2979,6 +3120,7 @@ function bindEvents(){
   };
   document.querySelectorAll('[data-market-tab]').forEach(button=>{
     button.onclick = ()=>{
+      if(button.dataset.marketTab !== marketTab) pushNav();
       marketTab = button.dataset.marketTab;
       if(marketTab !== 'profile') profileSection = 'main';
       if(marketTab==='home') activeCategory = 'hammasi';
