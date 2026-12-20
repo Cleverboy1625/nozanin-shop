@@ -374,4 +374,85 @@ describe("Cloudflare Worker E2E QA (D1 + R2 + Telegram Webhook + Copywriting)", 
     expect(createdProd).toEqual({ name: "Cloudflare Atir", category: "parfyum" });
     expect(tgCalls.some((c) => c.body.chat_id === "@my_test_channel")).toBe(true);
   });
+
+  it("manages seller permissions, sales volume stats & account freeze/unfreeze", async () => {
+    const adminH = await authHeaders(SUPERADMIN_ID, "Admin");
+    const sellerH = await authHeaders(SELLER_ID, "Seller");
+
+    // List staff with live metrics
+    const listRes = await callWorker("https://shop.test/api/admins", { headers: adminH });
+    expect(listRes.status).toBe(200);
+    const staffList = (await listRes.json()) as Array<{
+      id: string;
+      telegram_user_id: number;
+      is_frozen: boolean;
+      can_manage_products: boolean;
+      stats: { products_count: number; total_revenue: number; total_orders: number };
+    }>;
+    const seller = staffList.find((s) => s.telegram_user_id === SELLER_ID)!;
+    expect(seller).toBeDefined();
+    expect(seller.is_frozen).toBe(false);
+    expect(seller.stats.products_count).toBeGreaterThanOrEqual(1);
+
+    // Detailed seller stats endpoint
+    const statsRes = await callWorker(`https://shop.test/api/admins/${seller.id}/stats`, { headers: adminH });
+    expect(statsRes.status).toBe(200);
+    const statsData = (await statsRes.json()) as {
+      stats: { total_revenue: number; avg_order_value: number };
+      recent_orders: unknown[];
+    };
+    expect(statsData.stats.total_revenue).toBeGreaterThanOrEqual(0);
+    expect(Array.isArray(statsData.recent_orders)).toBe(true);
+
+    // Revoke can_manage_products -> seller cannot create products (403)
+    const revokeRes = await callWorker(`https://shop.test/api/admins/${seller.id}`, {
+      method: "PATCH",
+      headers: adminH,
+      body: JSON.stringify({ can_manage_products: false, can_publish_channel: false }),
+    });
+    expect(revokeRes.status).toBe(200);
+    const deniedProd = await callWorker("https://shop.test/api/products", {
+      method: "POST",
+      headers: sellerH,
+      body: JSON.stringify({
+        name: "Ruxsatsiz mahsulot",
+        category: "kiyim",
+        variants: [{ label: "M", price: 100000, stock_qty: 5 }],
+      }),
+    });
+    expect(deniedProd.status).toBe(403);
+
+    // Freeze seller account -> /api/admins/me reports is_frozen & blocks Studio access
+    const freezeRes = await callWorker(`https://shop.test/api/admins/${seller.id}`, {
+      method: "PATCH",
+      headers: adminH,
+      body: JSON.stringify({ is_frozen: true, frozen_reason: "Tekshiruv" }),
+    });
+    expect(freezeRes.status).toBe(200);
+    const frozenBody = (await freezeRes.json()) as { is_frozen: boolean; frozen_reason: string; orders_enabled: boolean };
+    expect(frozenBody.is_frozen).toBe(true);
+    expect(frozenBody.frozen_reason).toBe("Tekshiruv");
+    expect(frozenBody.orders_enabled).toBe(false);
+
+    const meFrozen = (await (await callWorker("https://shop.test/api/admins/me", { headers: sellerH })).json()) as {
+      is_seller: boolean;
+      is_frozen: boolean;
+    };
+    expect(meFrozen.is_frozen).toBe(true);
+    expect(meFrozen.is_seller).toBe(false);
+
+    // Unfreeze & restore permissions
+    const unfreezeRes = await callWorker(`https://shop.test/api/admins/${seller.id}`, {
+      method: "PATCH",
+      headers: adminH,
+      body: JSON.stringify({ is_frozen: false, can_manage_products: true, can_publish_channel: true }),
+    });
+    expect(unfreezeRes.status).toBe(200);
+    const meRestored = (await (await callWorker("https://shop.test/api/admins/me", { headers: sellerH })).json()) as {
+      is_seller: boolean;
+      is_frozen: boolean;
+    };
+    expect(meRestored.is_frozen).toBe(false);
+    expect(meRestored.is_seller).toBe(true);
+  });
 });

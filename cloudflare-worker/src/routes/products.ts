@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import {
+  checkStaffPermission,
   getAdminRow,
   getOptionalUser,
   isConfiguredAdmin,
@@ -128,6 +129,8 @@ productsRoutes.get("/export/csv", async (c) => {
 productsRoutes.post("/upload-image", async (c) => {
   const actor = await requireSellerOrAdmin(c);
   if (actor instanceof Response) return actor;
+  const permErr = await checkStaffPermission(c, actor.id, "can_manage_products");
+  if (permErr) return permErr;
 
   const formData = await c.req.formData().catch(() => null);
   const file = formData?.get("file");
@@ -211,6 +214,8 @@ productsRoutes.get("/:productId/post-preview", async (c) => {
 productsRoutes.post("/:productId/publish", async (c) => {
   const actor = await requireSellerOrAdmin(c);
   if (actor instanceof Response) return actor;
+  const pubPermErr = await checkStaffPermission(c, actor.id, "can_publish_channel");
+  if (pubPermErr) return pubPermErr;
   const productId = c.req.param("productId");
   const prod = await c.env.DB.prepare("SELECT * FROM products WHERE id = ?").bind(productId).first<ProductRow>();
   if (!prod) return c.json({ detail: "Mahsulot topilmadi" }, 404);
@@ -398,6 +403,8 @@ interface ProductBody {
 productsRoutes.post("", async (c) => {
   const actor = await requireSellerOrAdmin(c);
   if (actor instanceof Response) return actor;
+  const permErr = await checkStaffPermission(c, actor.id, "can_manage_products");
+  if (permErr) return permErr;
   const body = (await c.req.json().catch(() => ({}))) as ProductBody;
   const name = String(body.name || "").trim();
   const category = String(body.category || "").trim();
@@ -465,6 +472,8 @@ productsRoutes.post("", async (c) => {
 productsRoutes.put("/:productId", async (c) => {
   const actor = await requireSellerOrAdmin(c);
   if (actor instanceof Response) return actor;
+  const permErr = await checkStaffPermission(c, actor.id, "can_manage_products");
+  if (permErr) return permErr;
   const productId = c.req.param("productId");
   const prod = await c.env.DB.prepare("SELECT * FROM products WHERE id = ?").bind(productId).first<ProductRow>();
   if (!prod) return c.json({ detail: "Mahsulot topilmadi" }, 404);

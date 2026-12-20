@@ -140,6 +140,9 @@ let editingProductId = null;
 let sellerTab = "mahsulot";
 let sellerOrderFilter = "hammasi";
 let sellerCategoryFilter = "hammasi";
+let staffRoleFilter = "hammasi";
+let isAccountFrozen = false;
+let accountFrozenReason = "";
 let admins = [];
 let promos = [];
 let shopUsers = [];
@@ -414,6 +417,11 @@ async function loadAll(){
     isAdmin = !!me.is_admin;
     isSeller = !!me.is_seller;
     userRole = me.role || null;
+    isAccountFrozen = !!me.is_frozen;
+    accountFrozenReason = me.frozen_reason || "";
+    if(isAccountFrozen){
+      showToast(`❄️ Hisobingiz muzlatilgan${accountFrozenReason ? ': ' + accountFrozenReason : ''}`);
+    }
   }catch(e){ isAdmin = false; }
   document.getElementById('modeToggle').style.display = 'none';
   document.getElementById('staffMenuBtn').classList.toggle('visible', isAdmin || isSeller);
@@ -763,6 +771,7 @@ function renderStaffMenu(){
     sellerTab = target;
     render();
     if(target==='buyurtma') refreshOrders().then(renderSeller);
+    if(target==='sotuvchi') api('/api/admins').then(res=>{ admins = res; renderSeller(); }).catch(()=>{});
     if(target==='statistika') loadStats();
     if(target==='tahlil') loadAnalytics();
   });
@@ -1098,6 +1107,7 @@ function renderCustomer(){
         </header>
 
         <div class="uz-prof-body">
+          ${isAccountFrozen ? `<div class="freeze-banner">❄️ Sizning xodim hisobingiz administrator tomonidan vaqtincha muzlatilgan${accountFrozenReason ? `: ${escapeHtml(accountFrozenReason)}` : ''}.</div>` : ''}
           <div class="profile-stat-grid">
             ${profileStats.map(stat => `
               <button class="profile-stat-box" type="button" data-quick-nav="${stat.key}">
@@ -2392,25 +2402,59 @@ function renderSeller(){
     });
   }
   if(sellerTab==='sotuvchi'){
-    document.getElementById('addSellerBtn').onclick = async ()=>{
+    const addBtn = document.getElementById('addSellerBtn');
+    if(addBtn) addBtn.onclick = async ()=>{
       const telegramUserId = Number(document.getElementById('sellerId').value);
       const fullName = document.getElementById('sellerName').value.trim();
       const role = document.getElementById('sellerRole').value;
       if(!telegramUserId){ showToast("Telegram ID kiriting"); return; }
       try{
-        await api('/api/admins', {method:'POST', body: JSON.stringify({telegram_user_id: telegramUserId, full_name: fullName || null, role, daily_order_limit: Number(document.getElementById('sellerLimit').value || 0)})});
+        await api('/api/admins', {method:'POST', body: JSON.stringify({
+          telegram_user_id: telegramUserId,
+          full_name: fullName || null,
+          role,
+          daily_order_limit: Number(document.getElementById('sellerLimit').value || 0),
+          can_manage_products: document.getElementById('newCanProducts')?.checked ?? true,
+          can_manage_orders: document.getElementById('newCanOrders')?.checked ?? true,
+          can_publish_channel: document.getElementById('newCanPublish')?.checked ?? true,
+        })});
         admins = await api('/api/admins');
         renderSeller();
-        showToast("Sotuvchi qo'shildi ✓");
+        showToast("Xodim qo‘shildi ✓");
       }catch(e){ showToast(e.message); }
     };
+    document.querySelectorAll('[data-staff-filter]').forEach(btn=>{
+      btn.onclick = ()=>{ staffRoleFilter = btn.dataset.staffFilter; renderSeller(); };
+    });
+    document.querySelectorAll('[data-open-staff]').forEach(btn=>{
+      btn.onclick = ()=> openStaffDetail(btn.dataset.openStaff);
+    });
+    document.querySelectorAll('[data-quick-freeze]').forEach(btn=>{
+      btn.onclick = async ()=>{
+        const id = btn.dataset.quickFreeze;
+        const staff = admins.find(a=>a.id===id);
+        if(!staff) return;
+        const willFreeze = !staff.is_frozen;
+        let reason = null;
+        if(willFreeze){
+          reason = prompt(`${staff.full_name || staff.telegram_user_id} hisobini muzlatish sababi (ixtiyoriy):`, staff.frozen_reason || '');
+          if(reason === null) return;
+        }
+        try{
+          await api(`/api/admins/${id}`, { method: 'PATCH', body: JSON.stringify({ is_frozen: willFreeze, frozen_reason: reason || null }) });
+          admins = await api('/api/admins');
+          renderSeller();
+          showToast(willFreeze ? '❄️ Hisob muzlatildi' : '✅ Hisob qayta faollashtirildi');
+        }catch(e){ showToast(e.message); }
+      };
+    });
     document.querySelectorAll('[data-delete-staff]').forEach(button=>button.onclick=async()=>{
       if(!confirm("Bu foydalanuvchining boshqaruv huquqini o'chirasizmi?")) return;
       try{
         await api(`/api/admins/${button.dataset.deleteStaff}`, {method:'DELETE'});
         admins = await api('/api/admins');
         renderSeller();
-        showToast("Sotuvchi o'chirildi");
+        showToast("Xodim o‘chirildi");
       }catch(e){ showToast(e.message); }
     });
     document.querySelectorAll('[data-order-toggle]').forEach(checkbox=>{
@@ -2661,14 +2705,94 @@ function bindContentManager(){
 }
 
 function renderSellerAdmins(){
-  const adminCount = admins.filter(a => a.role === 'admin').length;
-  const sellerCount = admins.filter(a => a.role === 'seller').length;
-  const courierCount = admins.filter(a => a.role === 'courier').length;
+  const sellerList = admins.filter(a => a.role === 'seller');
+  const courierList = admins.filter(a => a.role === 'courier');
+  const frozenList = admins.filter(a => a.is_frozen);
+  const totalTeamRevenue = sellerList.reduce((s, a) => s + Number(a.stats?.total_revenue || 0), 0);
+  const todayTeamRevenue = sellerList.reduce((s, a) => s + Number(a.stats?.today_revenue || 0), 0);
+
+  const filterChips = [
+    { k: 'hammasi', l: `Barchasi (${admins.length})` },
+    { k: 'seller', l: `Sotuvchilar (${sellerList.length})` },
+    { k: 'courier', l: `Kuryerlar (${courierList.length})` },
+    { k: 'admin', l: `Adminlar (${admins.filter(a=>a.role==='admin').length})` },
+    { k: 'frozen', l: `❄️ Muzlatilgan (${frozenList.length})` },
+  ];
+  const visibleStaff = staffRoleFilter === 'hammasi'
+    ? admins
+    : staffRoleFilter === 'frozen'
+      ? frozenList
+      : admins.filter(a => a.role === staffRoleFilter);
+
   return `
     <div class="seller-kpis">
-      <div class="seller-kpi accent"><div class="label">Jami jamoa</div><div class="value">${admins.length}</div><div class="sub">${admins.filter(a => a.orders_enabled).length} nafari faol</div></div>
-      <div class="seller-kpi"><div class="label">Tarkib</div><div class="value">${sellerCount} / ${courierCount}</div><div class="sub">${adminCount} admin · ${sellerCount} sotuvchi · ${courierCount} kuryer</div></div>
+      <div class="seller-kpi accent">
+        <div class="label">Sotuvchilar savdo hajmi</div>
+        <div class="value">${money(totalTeamRevenue)}</div>
+        <div class="sub">Bugun: ${money(todayTeamRevenue)}</div>
+      </div>
+      <div class="seller-kpi">
+        <div class="label">Jamoa holati</div>
+        <div class="value">${admins.length - frozenList.length} / ${admins.length}</div>
+        <div class="sub">${frozenList.length ? `❄️ ${frozenList.length} ta muzlatilgan` : 'Barchasi faol'}</div>
+      </div>
     </div>
+
+    <div class="chips" style="padding:0 0 2px;">
+      ${filterChips.map(c=>`<button type="button" class="chip ${staffRoleFilter===c.k?'active':''}" data-staff-filter="${c.k}">${c.l}</button>`).join('')}
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      ${visibleStaff.length ? visibleStaff.map(a=>{
+        const roleTxt = a.role === 'admin' ? 'Administrator' : a.role === 'courier' ? 'Kuryer' : 'Sotuvchi';
+        const initial = (a.full_name || roleTxt).charAt(0).toUpperCase();
+        const st = a.stats || {};
+        const statusPill = a.is_frozen
+          ? `<span class="status-pill status-bekor">❄️ Muzlatilgan</span>`
+          : a.protected
+            ? `<span class="status-pill status-yetkazildi">Asosiy</span>`
+            : a.orders_enabled
+              ? `<span class="status-pill status-yetkazildi">🟢 Faol</span>`
+              : `<span class="status-pill status-tayyor">⏸ Pauzada</span>`;
+        return `
+        <div class="staff-card ${a.is_frozen ? 'frozen' : ''}">
+          <div class="staff-card-top">
+            <div class="team-avatar ${a.role}">${escapeHtml(initial)}</div>
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:15px;font-weight:800;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(a.full_name || "Nomsiz foydalanuvchi")}</div>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;">${roleTxt} · ID: ${a.telegram_user_id}</div>
+            </div>
+            ${statusPill}
+          </div>
+
+          ${a.is_frozen && a.frozen_reason ? `<div class="freeze-banner">❄️ Sabab: ${escapeHtml(a.frozen_reason)}</div>` : ''}
+
+          <div class="staff-metrics-strip">
+            <div class="staff-metric"><span>Savdo hajmi</span><b style="color:var(--uzum);">${money(st.total_revenue || 0)}</b></div>
+            <div class="staff-metric"><span>Buyurtmalar</span><b>${st.total_orders || 0} ta (${st.delivered_orders || 0} ✓)</b></div>
+            <div class="staff-metric"><span>${a.role === 'courier' ? 'Faol' : 'Mahsulotlar'}</span><b>${a.role === 'courier' ? `${st.active_orders || 0} ta` : `${st.products_count || 0} ta (${st.stock_qty || 0})`}</b></div>
+          </div>
+
+          ${!a.protected ? `
+            <div class="staff-perm-row">
+              <span class="perm-tag ${a.orders_enabled ? '' : 'off'}">🛍 Buyurtma</span>
+              ${a.role !== 'courier' ? `<span class="perm-tag ${a.can_manage_products !== false ? '' : 'off'}">📦 Mahsulot</span>` : ''}
+              <span class="perm-tag ${a.can_manage_orders !== false ? '' : 'off'}">🧾 Holat</span>
+              ${a.role !== 'courier' ? `<span class="perm-tag ${a.can_publish_channel !== false ? '' : 'off'}">📣 Kanal</span>` : ''}
+            </div>
+            <div class="staff-card-actions">
+              <button type="button" class="btn-manage-staff" data-open-staff="${a.id}">⚙️ Huquqlar & Savdo</button>
+              <button type="button" class="${a.is_frozen ? 'btn-unfreeze-staff' : 'btn-freeze-staff'}" data-quick-freeze="${a.id}">${a.is_frozen ? '🔓 Faollashtirish' : '❄️ Muzlatish'}</button>
+            </div>
+          ` : `
+            <div class="staff-card-actions">
+              <button type="button" class="btn-manage-staff" data-open-staff="${a.id}">📊 Savdo ko‘rsatkichlari</button>
+            </div>
+          `}
+        </div>`;
+      }).join('') : `<div class="studio-card"><div class="empty-state" style="padding:20px;">Bu bo‘limda xodimlar yo‘q</div></div>`}
+    </div>
+
     <div class="studio-card">
       <div class="studio-card-head">
         <div>
@@ -2699,40 +2823,230 @@ function renderSellerAdmins(){
             <input type="number" id="sellerLimit" min="0" value="0" placeholder="0 = cheksiz">
           </div>
         </div>
-      </div>
-      <button class="btn-primary" id="addSellerBtn">Jamoaga qo‘shish</button>
-    </div>
-    <div class="studio-card">
-      <div class="studio-card-head">
-        <div>
-          <div class="studio-card-title">Jamoa a’zolari (${admins.length})</div>
-          <div class="studio-card-sub">Buyurtma qabul qilish holatini boshqaring</div>
+        <div class="uz-switch-row">
+          <div><b>📦 Mahsulot boshqaruvi</b><small>Qo‘shish va tahrirlash</small></div>
+          <label class="switch"><input type="checkbox" id="newCanProducts" checked><span class="slider"></span></label>
+        </div>
+        <div class="uz-switch-row">
+          <div><b>🧾 Buyurtma holati</b><small>Tayyor / yo‘lda / yetkazildi</small></div>
+          <label class="switch"><input type="checkbox" id="newCanOrders" checked><span class="slider"></span></label>
+        </div>
+        <div class="uz-switch-row">
+          <div><b>📣 Kanalga post</b><small>Avto-post va Copywriting Studio</small></div>
+          <label class="switch"><input type="checkbox" id="newCanPublish" checked><span class="slider"></span></label>
         </div>
       </div>
-      ${admins.map(a=>{
-        const roleTxt = a.role === 'admin' ? 'Administrator' : a.role === 'courier' ? 'Kuryer' : 'Sotuvchi';
-        const initial = (a.full_name || roleTxt).charAt(0).toUpperCase();
-        return `
-        <div class="top-row">
-          <div style="display:flex;align-items:center;gap:11px;min-width:0;flex:1;">
-            <div class="team-avatar ${a.role}">${escapeHtml(initial)}</div>
-            <div style="min-width:0;">
-              <div style="font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(a.full_name || "Nomsiz foydalanuvchi")}</div>
-              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${roleTxt} · ID: ${a.telegram_user_id}</div>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            ${a.protected ? '<span class="status-pill status-yetkazildi">Asosiy</span>' : `
-              <label class="switch" title="Buyurtmalarni yoqish / o'chirish">
-                <input type="checkbox" data-order-toggle="${a.id}" ${a.orders_enabled ? 'checked' : ''}>
-                <span class="slider"></span>
-              </label>
-              <button class="icon-btn danger" data-delete-staff="${a.telegram_user_id}" title="O'chirish">🗑</button>
-            `}
-          </div>
-        </div>`;
-      }).join('')}
+      <button class="btn-primary" id="addSellerBtn">Jamoaga qo‘shish</button>
     </div>`;
+}
+
+async function openStaffDetail(adminId){
+  const sheetEl = document.getElementById('sheet');
+  sheetEl.classList.add('uz-canvas');
+  sheetEl.innerHTML = `<div class="uz-co-header"><button type="button" id="closeSheet">‹</button><h2>Xodim boshqaruvi</h2></div><div class="loading-wrap">Savdo ma’lumotlari yuklanmoqda...</div>`;
+  document.getElementById('overlay').classList.add('show');
+  document.getElementById('closeSheet').onclick = closeSheet;
+  pushNav();
+  updateBackButtons();
+
+  try{
+    const data = await api(`/api/admins/${adminId}/stats`);
+    const s = data.staff;
+    const st = data.stats || {};
+    const topProds = data.top_products || [];
+    const recentOrds = data.recent_orders || [];
+    let editRole = s.role;
+    let isFrozen = !!s.is_frozen;
+
+    function drawSheet(){
+      const roleTxt = editRole === 'admin' ? 'Administrator' : editRole === 'courier' ? 'Kuryer' : 'Sotuvchi';
+      sheetEl.innerHTML = `
+        <div class="uz-co-header">
+          <button type="button" id="closeSheet" aria-label="Orqaga">‹</button>
+          <h2>${escapeHtml(s.full_name || roleTxt)}</h2>
+        </div>
+        <div class="uz-co-body">
+          <section class="uz-pd-card">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div class="team-avatar ${editRole}" style="width:52px;height:52px;border-radius:16px;font-size:20px;">${escapeHtml((s.full_name || roleTxt).charAt(0).toUpperCase())}</div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:16px;font-weight:800;color:var(--ink);">${escapeHtml(s.full_name || 'Nomsiz')}</div>
+                <div style="font-size:12px;color:var(--muted);">ID: ${s.telegram_user_id}${s.phone ? ` · ${escapeHtml(s.phone)}` : ''}</div>
+              </div>
+              <span class="status-pill ${isFrozen ? 'status-bekor' : 'status-yetkazildi'}">${isFrozen ? '❄️ Muzlatilgan' : '🟢 Faol'}</span>
+            </div>
+            ${!s.protected ? `
+              <div class="uz-switch-row" style="margin-top:12px;background:${isFrozen ? '#E0F2FE' : 'var(--surface-2)'};">
+                <div>
+                  <b>❄️ Hisobni muzlatish</b>
+                  <small>Muzlatilganda panel, bot va yangi buyurtmalar yopiladi</small>
+                </div>
+                <label class="switch"><input type="checkbox" id="stFrozen" ${isFrozen ? 'checked' : ''}><span class="slider"></span></label>
+              </div>
+              <div id="stFreezeReasonWrap" style="margin-top:8px;display:${isFrozen ? 'block' : 'none'};">
+                <input type="text" id="stFrozenReason" value="${escapeHtml(s.frozen_reason || '')}" placeholder="Muzlatish sababi (xodimga Telegramdan yuboriladi)">
+              </div>
+            ` : ''}
+          </section>
+
+          <section class="uz-pd-card">
+            <div class="uz-sec-h">💰 Savdo hajmi va statistika</div>
+            <div class="seller-kpis">
+              <div class="seller-kpi accent">
+                <div class="label">Umumiy savdo</div>
+                <div class="value">${money(st.total_revenue || 0)}</div>
+                <div class="sub">${st.total_orders || 0} ta buyurtma · ${st.delivered_orders || 0} yetkazildi</div>
+              </div>
+              <div class="seller-kpi" style="background:var(--surface-2);">
+                <div class="label">Bugungi savdo</div>
+                <div class="value">${money(st.today_revenue || 0)}</div>
+                <div class="sub">${st.today_orders || 0} ta buyurtma bugun</div>
+              </div>
+              <div class="seller-kpi" style="background:var(--surface-2);">
+                <div class="label">O‘rtacha chek</div>
+                <div class="value">${money(st.avg_order_value || 0)}</div>
+                <div class="sub">Bekor: ${st.cancelled_orders || 0} ta</div>
+              </div>
+              <div class="seller-kpi" style="background:var(--surface-2);">
+                <div class="label">${s.role === 'courier' ? 'Faol yetkazish' : 'Sotilgan / Ombor'}</div>
+                <div class="value">${s.role === 'courier' ? (st.active_orders || 0) : `${st.items_sold || 0} / ${st.stock_qty || 0}`}</div>
+                <div class="sub">${s.role === 'courier' ? 'Hozir jarayonda' : `${st.products_count || 0} xil mahsulot`}</div>
+              </div>
+            </div>
+            ${topProds.length ? `
+              <div style="margin-top:14px;">
+                <div style="font-size:13px;font-weight:800;color:var(--ink);margin-bottom:6px;">🏆 Top mahsulotlari</div>
+                ${topProds.map((tp,i)=>`
+                  <div class="top-row">
+                    <div style="display:flex;align-items:center;"><span class="rank-badge">${i+1}</span><span style="font-weight:600;">${escapeHtml(tp.name)}</span></div>
+                    <div style="text-align:right;"><b style="color:var(--uzum);">${money(tp.revenue)}</b><div style="font-size:11px;color:var(--muted);">${tp.qty} dona</div></div>
+                  </div>`).join('')}
+              </div>` : ''}
+          </section>
+
+          ${!s.protected ? `
+            <section class="uz-pd-card">
+              <div class="uz-sec-h">🔐 Rol va huquqlar</div>
+              <div class="uz-form-group">
+                <div class="uz-field">
+                  <label>Rolni o‘zgartirish</label>
+                  <div class="role-seg">
+                    <button type="button" class="${editRole==='seller'?'active':''}" data-pick-role="seller">Sotuvchi</button>
+                    <button type="button" class="${editRole==='courier'?'active':''}" data-pick-role="courier">Kuryer</button>
+                    <button type="button" class="${editRole==='admin'?'active':''}" data-pick-role="admin">Admin</button>
+                  </div>
+                </div>
+                <div class="uz-switch-row">
+                  <div><b>🛍 Buyurtmalar qabul qilish</b><small>Mijozlar ushbu do‘kondan xarid qila oladi</small></div>
+                  <label class="switch"><input type="checkbox" id="stOrdersEnabled" ${s.orders_enabled ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="uz-switch-row">
+                  <div><b>📦 Mahsulot qo‘shish / tahrirlash</b><small>Katalog va ombor qoldig‘ini boshqarish</small></div>
+                  <label class="switch"><input type="checkbox" id="stCanProducts" ${s.can_manage_products !== false ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="uz-switch-row">
+                  <div><b>🧾 Buyurtmalar holatini boshqarish</b><small>Tayyor / Yo‘lda / Yetkazildi qilish</small></div>
+                  <label class="switch"><input type="checkbox" id="stCanOrders" ${s.can_manage_orders !== false ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div class="uz-switch-row">
+                  <div><b>📣 Kanal / guruhga post joylash</b><small>Copywriting Studio va avto-post ruxsati</small></div>
+                  <label class="switch"><input type="checkbox" id="stCanPublish" ${s.can_publish_channel !== false ? 'checked' : ''}><span class="slider"></span></label>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div class="uz-field">
+                    <label>Ism / do‘kon nomi</label>
+                    <input type="text" id="stFullName" value="${escapeHtml(s.full_name || '')}">
+                  </div>
+                  <div class="uz-field">
+                    <label>Kunlik buyurtma limiti</label>
+                    <input type="number" id="stLimit" min="0" value="${s.daily_order_limit || 0}">
+                  </div>
+                </div>
+                <div class="uz-field">
+                  <label>Shaxsiy kanal / guruh</label>
+                  <input type="text" id="stChannel" value="${escapeHtml(s.channel_id || '')}" placeholder="@sotuvchi_kanali">
+                </div>
+              </div>
+            </section>
+          ` : ''}
+
+          <section class="uz-pd-card">
+            <div class="uz-sec-h">🧾 Oxirgi buyurtmalar (${recentOrds.length})</div>
+            ${recentOrds.length ? recentOrds.map(o=>`
+              <div class="top-row">
+                <div>
+                  <div style="font-weight:700;">№ ${o.id.slice(0,8)} · ${escapeHtml(o.customer_name)}</div>
+                  <div style="font-size:11.5px;color:var(--muted);">${o.delivery_date} · <b>${money(o.total)}</b></div>
+                </div>
+                <span class="status-pill status-${o.status}">${statusText(o.status)}</span>
+              </div>`).join('') : `<div class="empty-state" style="padding:14px;">Hozircha buyurtmalar yo‘q</div>`}
+          </section>
+
+          ${!s.protected ? `<button type="button" class="btn-ghost" id="stDeleteBtn" style="width:100%;">🗑 Xodimni jamoadan o‘chirish</button>` : ''}
+        </div>
+
+        ${!s.protected ? `
+          <div class="uz-pd-sticky">
+            <div class="uz-pd-cta-wrap">
+              <button type="button" class="btn-primary" id="saveStaffBtn" style="margin-top:0;">✓ Huquqlar va holatni saqlash</button>
+            </div>
+          </div>` : ''}
+      `;
+
+      document.getElementById('closeSheet').onclick = closeSheet;
+      document.querySelectorAll('[data-pick-role]').forEach(btn=>{
+        btn.onclick = ()=>{
+          editRole = btn.dataset.pickRole;
+          document.querySelectorAll('[data-pick-role]').forEach(b=>b.classList.toggle('active', b===btn));
+        };
+      });
+      const frEl = document.getElementById('stFrozen');
+      if(frEl) frEl.onchange = ()=>{
+        isFrozen = frEl.checked;
+        const rw = document.getElementById('stFreezeReasonWrap');
+        if(rw) rw.style.display = isFrozen ? 'block' : 'none';
+      };
+      const delBtn = document.getElementById('stDeleteBtn');
+      if(delBtn) delBtn.onclick = async ()=>{
+        if(!confirm(`${s.full_name || s.telegram_user_id} jamoadan o‘chirilsinmi?`)) return;
+        try{
+          await api(`/api/admins/${s.telegram_user_id}`, { method: 'DELETE' });
+          admins = await api('/api/admins');
+          closeSheet();
+          renderSeller();
+          showToast("Xodim o‘chirildi");
+        }catch(e){ showToast(e.message); }
+      };
+      const saveBtn = document.getElementById('saveStaffBtn');
+      if(saveBtn) saveBtn.onclick = async ()=>{
+        try{
+          saveBtn.disabled = true;
+          const payload = {
+            full_name: document.getElementById('stFullName')?.value.trim() || s.full_name,
+            role: editRole,
+            daily_order_limit: Number(document.getElementById('stLimit')?.value || 0),
+            channel_id: document.getElementById('stChannel')?.value.trim() || '',
+            orders_enabled: Boolean(document.getElementById('stOrdersEnabled')?.checked),
+            is_frozen: Boolean(document.getElementById('stFrozen')?.checked),
+            frozen_reason: document.getElementById('stFrozenReason')?.value.trim() || null,
+            can_manage_products: Boolean(document.getElementById('stCanProducts')?.checked),
+            can_manage_orders: Boolean(document.getElementById('stCanOrders')?.checked),
+            can_publish_channel: Boolean(document.getElementById('stCanPublish')?.checked),
+          };
+          await api(`/api/admins/${s.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+          admins = await api('/api/admins');
+          closeSheet();
+          renderSeller();
+          showToast(payload.is_frozen ? '❄️ Hisob muzlatildi va saqlandi' : '✓ Huquqlar saqlandi');
+        }catch(e){ showToast(e.message); }
+        finally{ saveBtn.disabled = false; }
+      };
+    }
+    drawSheet();
+  }catch(e){
+    sheetEl.innerHTML = `<div class="uz-co-header"><button type="button" id="closeSheet">‹</button><h2>Xatolik</h2></div><div class="empty-state"><div class="big">⚠️</div>${escapeHtml(e.message)}</div>`;
+    document.getElementById('closeSheet').onclick = closeSheet;
+  }
 }
 
 function renderPromos(){

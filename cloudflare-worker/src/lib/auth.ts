@@ -174,12 +174,20 @@ export async function requireUser(c: AppContext): Promise<TelegramUser | Respons
   return user;
 }
 
+function frozenResponse(c: AppContext, staff: AdminRow): Response {
+  const reason = staff.frozen_reason ? `: ${staff.frozen_reason}` : "";
+  return c.json({ detail: `❄️ Hisobingiz administrator tomonidan vaqtincha muzlatilgan${reason}` }, 403);
+}
+
 export async function requireAdmin(c: AppContext): Promise<TelegramUser | Response> {
   const userOrRes = await requireUser(c);
   if (userOrRes instanceof Response) return userOrRes;
   if (isConfiguredAdmin(c.env, userOrRes.id)) return userOrRes;
   const admin = await getAdminRow(c.env.DB, userOrRes.id);
-  if (admin && admin.role === "admin") return userOrRes;
+  if (admin && admin.role === "admin") {
+    if (admin.is_frozen) return frozenResponse(c, admin);
+    return userOrRes;
+  }
   return c.json({ detail: "Bu amal faqat administratorlar uchun" }, 403);
 }
 
@@ -188,7 +196,10 @@ export async function requireSellerOrAdmin(c: AppContext): Promise<TelegramUser 
   if (userOrRes instanceof Response) return userOrRes;
   if (isConfiguredAdmin(c.env, userOrRes.id)) return userOrRes;
   const staff = await getAdminRow(c.env.DB, userOrRes.id);
-  if (staff && (staff.role === "admin" || staff.role === "seller")) return userOrRes;
+  if (staff && (staff.role === "admin" || staff.role === "seller")) {
+    if (staff.is_frozen) return frozenResponse(c, staff);
+    return userOrRes;
+  }
   return c.json({ detail: "Bu amal faqat sotuvchi yoki administrator uchun" }, 403);
 }
 
@@ -197,6 +208,33 @@ export async function requireStaff(c: AppContext): Promise<TelegramUser | Respon
   if (userOrRes instanceof Response) return userOrRes;
   if (isConfiguredAdmin(c.env, userOrRes.id)) return userOrRes;
   const staff = await getAdminRow(c.env.DB, userOrRes.id);
-  if (staff) return userOrRes;
+  if (staff) {
+    if (staff.is_frozen) return frozenResponse(c, staff);
+    return userOrRes;
+  }
   return c.json({ detail: "Bu amal uchun sotuvchi yoki administrator huquqi kerak" }, 403);
+}
+
+export type StaffPermissionKey = "can_manage_products" | "can_manage_orders" | "can_publish_channel";
+
+const PERM_ERROR_MESSAGES: Record<StaffPermissionKey, string> = {
+  can_manage_products: "Sizda mahsulot qo'shish yoki tahrirlash huquqi o'chirilgan",
+  can_manage_orders: "Sizda buyurtmalar holatini boshqarish huquqi o'chirilgan",
+  can_publish_channel: "Sizda kanalga post joylash huquqi o'chirilgan",
+};
+
+export async function checkStaffPermission(
+  c: AppContext,
+  userId: number,
+  perm: StaffPermissionKey,
+): Promise<Response | null> {
+  if (isConfiguredAdmin(c.env, userId)) return null;
+  const staff = await getAdminRow(c.env.DB, userId);
+  if (!staff) return c.json({ detail: "Ruxsat yo'q" }, 403);
+  if (staff.is_frozen) return frozenResponse(c, staff);
+  if (staff.role === "admin") return null;
+  if (staff[perm] === 0) {
+    return c.json({ detail: PERM_ERROR_MESSAGES[perm] }, 403);
+  }
+  return null;
 }

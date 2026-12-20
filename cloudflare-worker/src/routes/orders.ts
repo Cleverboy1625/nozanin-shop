@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { getAdminRow, isConfiguredAdmin, requireAdmin, requireStaff, requireUser } from "../lib/auth";
+import { checkStaffPermission, getAdminRow, isConfiguredAdmin, requireAdmin, requireStaff, requireUser } from "../lib/auth";
 import { formatMoney } from "../lib/copywriting";
 import {
   buildCourierCashSummary,
@@ -93,7 +93,7 @@ ordersRoutes.post("", async (c) => {
       const seller = await c.env.DB.prepare("SELECT * FROM admins WHERE id = ?")
         .bind(row.seller_id)
         .first<AdminRow>();
-      if (seller && !seller.orders_enabled) {
+      if (seller && (seller.is_frozen || !seller.orders_enabled)) {
         return c.json({ detail: `${seller.full_name || "Sotuvchi"} uchun buyurtmalar vaqtincha yopiq` }, 403);
       }
       if (seller && !sellerIds.includes(seller.id)) sellerIds.push(seller.id);
@@ -514,6 +514,8 @@ ordersRoutes.patch("/:orderId/courier", async (c) => {
 ordersRoutes.patch("/:orderId/status", async (c) => {
   const user = await requireStaff(c);
   if (user instanceof Response) return user;
+  const permErr = await checkStaffPermission(c, user.id, "can_manage_orders");
+  if (permErr) return permErr;
   const orderId = c.req.param("orderId");
   const order = await c.env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first<OrderRow>();
   if (!order) return c.json({ detail: "Buyurtma topilmadi" }, 404);

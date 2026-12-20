@@ -3086,6 +3086,129 @@ textarea {
 .team-avatar.seller { background: #DBEAFE; color: #1D4ED8; }
 .team-avatar.courier { background: #DCFCE7; color: #15803D; }
 
+.staff-card {
+  background: var(--surface);
+  border-radius: var(--r-card);
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  border: 1.5px solid transparent;
+}
+.staff-card.frozen {
+  border-color: #BAE6FD;
+  background: linear-gradient(180deg, #F0F9FF 0%, #FFFFFF 36%);
+}
+.staff-card-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.staff-metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.staff-metric {
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 8px 9px;
+}
+.staff-metric span {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.staff-metric b {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.staff-perm-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.perm-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #DCFCE7;
+  color: #15803D;
+}
+.perm-tag.off {
+  background: var(--surface-2);
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.staff-card-actions {
+  display: flex;
+  gap: 8px;
+}
+.staff-card-actions button {
+  flex: 1;
+  height: 38px;
+  border-radius: 11px;
+  border: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-manage-staff {
+  background: var(--uzum-soft);
+  color: var(--uzum);
+}
+.btn-freeze-staff {
+  background: #E0F2FE;
+  color: #0369A1;
+}
+.btn-unfreeze-staff {
+  background: #DCFCE7;
+  color: #15803D;
+}
+.freeze-banner {
+  background: #E0F2FE;
+  color: #0C4A6E;
+  border: 1px solid #7DD3FC;
+  border-radius: 14px;
+  padding: 11px 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.role-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--surface-2);
+  padding: 4px;
+  border-radius: 13px;
+}
+.role-seg button {
+  border: 0;
+  background: transparent;
+  padding: 9px 6px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+}
+.role-seg button.active {
+  background: #fff;
+  color: var(--uzum);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
 .funnel-row {
   margin-bottom: 10px;
 }

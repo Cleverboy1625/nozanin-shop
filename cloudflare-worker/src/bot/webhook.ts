@@ -167,7 +167,8 @@ function newProdCancelKeyboard(skipCallback?: string) {
 async function getUserRole(env: AppEnv, userId: number): Promise<string | null> {
   if (isConfiguredAdmin(env, userId)) return "admin";
   const staff = await getAdminRow(env.DB, userId);
-  return staff ? staff.role : null;
+  if (!staff || staff.is_frozen) return null;
+  return staff.role;
 }
 
 async function getUserLang(env: AppEnv, userId: number): Promise<string> {

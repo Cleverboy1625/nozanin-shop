@@ -33,6 +33,11 @@ export interface AdminRow {
   full_name: string | null;
   role: "admin" | "seller" | "courier";
   orders_enabled: number;
+  is_frozen?: number;
+  frozen_reason?: string | null;
+  can_manage_products?: number;
+  can_manage_orders?: number;
+  can_publish_channel?: number;
   phone: string | null;
   address: string | null;
   latitude: string | null;
