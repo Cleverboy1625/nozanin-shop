@@ -62,6 +62,110 @@ export async function tgApi(
   }
 }
 
+export async function tgSendPhotoMultipart(
+  botToken: string | undefined,
+  chatId: number | string,
+  bytes: Uint8Array,
+  filename: string,
+  contentType: string,
+  caption: string,
+  extra: Record<string, unknown> = {},
+): Promise<{ ok: boolean; status: number; description?: string; result?: unknown }> {
+  if (!botToken) return { ok: false, status: 0, description: "BOT_TOKEN sozlanmagan" };
+  try {
+    const fd = new FormData();
+    fd.append("chat_id", String(chatId));
+    const safeBytes = new Uint8Array(bytes.byteLength);
+    safeBytes.set(bytes);
+    fd.append("photo", new Blob([safeBytes.buffer], { type: contentType || "image/jpeg" }), filename || "photo.jpg");
+    if (caption) fd.append("caption", caption);
+    if (extra.parse_mode) fd.append("parse_mode", String(extra.parse_mode));
+    if (extra.reply_markup) fd.append("reply_markup", JSON.stringify(extra.reply_markup));
+
+    const resp = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+      method: "POST",
+      body: fd,
+    });
+    const body = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      description?: string;
+      result?: unknown;
+    };
+    return {
+      ok: resp.ok && body.ok !== false,
+      status: resp.status,
+      description: body.description,
+      result: body.result,
+    };
+  } catch (err) {
+    return { ok: false, status: 0, description: err instanceof Error ? err.message : "Network error" };
+  }
+}
+
+export async function loadStoredImageBytes(
+  env: AppEnv,
+  rawImgUrl: string | null | undefined,
+  baseUrl?: string,
+): Promise<{ bytes: Uint8Array; filename: string; contentType: string } | null> {
+  if (!rawImgUrl) return null;
+  const trimmed = rawImgUrl.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith("/product-images/")) {
+    const filename = trimmed.slice("/product-images/".length).split("?")[0];
+    if (filename && !filename.includes("..") && !filename.includes("/")) {
+      if (env.IMAGES) {
+        const obj = await env.IMAGES.get(filename);
+        if (obj) {
+          const buf = await obj.arrayBuffer();
+          return {
+            bytes: new Uint8Array(buf),
+            filename,
+            contentType: obj.httpMetadata?.contentType || "image/jpeg",
+          };
+        }
+      }
+      const dbImg = await env.DB.prepare("SELECT content_type, data FROM uploaded_images WHERE filename = ?")
+        .bind(filename)
+        .first<{ content_type: string; data: number[] | ArrayBuffer }>();
+      if (dbImg && dbImg.data) {
+        const bytes = dbImg.data instanceof ArrayBuffer ? new Uint8Array(dbImg.data) : new Uint8Array(dbImg.data);
+        if (bytes.byteLength > 0) {
+          return { bytes, filename, contentType: dbImg.content_type || "image/jpeg" };
+        }
+      }
+    }
+  }
+
+  if (trimmed.startsWith("/") && env.ASSETS) {
+    try {
+      const origin = (baseUrl || env.WEBAPP_URL || "https://assets.local").replace(/\/+$/, "");
+      const assetResp = await env.ASSETS.fetch(new Request(`${origin}${trimmed}`));
+      if (assetResp.ok) {
+        const buf = await assetResp.arrayBuffer();
+        if (buf.byteLength > 0) {
+          const filename = trimmed.split("/").pop()?.split("?")[0] || "image.jpg";
+          return {
+            bytes: new Uint8Array(buf),
+            filename,
+            contentType: assetResp.headers.get("content-type") || "image/jpeg",
+          };
+        }
+      }
+    } catch {
+      // ignore asset fetch error
+    }
+  }
+
+  return null;
+}
+
+function clampPhotoCaption(htmlCaption: string): string {
+  if (htmlCaption.length <= 1020) return htmlCaption;
+  // Strip tags safely if over Telegram's 1024-char sendPhoto caption limit
+  return htmlCaption.replace(/<[^>]+>/g, "").slice(0, 1017) + "...";
+}
+
 export async function sendTelegramMessage(
   env: AppEnv,
   chatId: number | string,
@@ -234,7 +338,13 @@ function buildOrderButtonMarkup(product: ProductSnapshot, webappUrl: string): Re
 export async function publishProductPost(
   env: AppEnv,
   product: ProductSnapshot,
-  opts: { chatIds?: string[] | null; style?: PostStyle; customCaption?: string | null; originUrl?: string } = {},
+  opts: {
+    chatIds?: string[] | null;
+    style?: PostStyle;
+    customCaption?: string | null;
+    originUrl?: string;
+    telegramFileId?: string | null;
+  } = {},
 ): Promise<{ ok: boolean; sent_count: number; targets: string[]; caption: string; errors: string[] }> {
   const targets = parseChatTargets(opts.chatIds ?? product.chat_ids);
   const caption =
@@ -256,26 +366,76 @@ export async function publishProductPost(
   const replyMarkup = buildOrderButtonMarkup(product, baseUrl);
   const rawImg = product.image_url;
   const fullImgUrl = rawImg && rawImg.startsWith("/") && baseUrl ? `${baseUrl}${rawImg}` : rawImg;
+  const photoCaption = clampPhotoCaption(caption);
+  const storedPhoto = !opts.telegramFileId ? await loadStoredImageBytes(env, rawImg, baseUrl) : null;
 
   let sent = 0;
   const errors: string[] = [];
 
   for (const chatId of targets) {
-    const res = fullImgUrl
-      ? await tgApi(env.BOT_TOKEN, "sendPhoto", {
-          chat_id: chatId,
-          photo: fullImgUrl,
-          caption,
+    let res: { ok: boolean; status: number; description?: string; result?: unknown };
+    if (opts.telegramFileId) {
+      res = await tgApi(env.BOT_TOKEN, "sendPhoto", {
+        chat_id: chatId,
+        photo: opts.telegramFileId,
+        caption: photoCaption,
+        parse_mode: "HTML",
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      });
+    } else if (storedPhoto) {
+      res = await tgSendPhotoMultipart(
+        env.BOT_TOKEN,
+        chatId,
+        storedPhoto.bytes,
+        storedPhoto.filename,
+        storedPhoto.contentType,
+        photoCaption,
+        {
           parse_mode: "HTML",
           ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-        })
-      : await tgApi(env.BOT_TOKEN, "sendMessage", {
-          chat_id: chatId,
-          text: caption,
-          parse_mode: "HTML",
-          disable_web_page_preview: true,
-          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-        });
+        },
+      );
+    } else if (fullImgUrl) {
+      res = await tgApi(env.BOT_TOKEN, "sendPhoto", {
+        chat_id: chatId,
+        photo: fullImgUrl,
+        caption: photoCaption,
+        parse_mode: "HTML",
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      });
+      if (!res.ok && /^https?:\/\//i.test(fullImgUrl)) {
+        try {
+          const imgResp = await fetch(fullImgUrl);
+          if (imgResp.ok) {
+            const buf = new Uint8Array(await imgResp.arrayBuffer());
+            if (buf.byteLength > 0) {
+              res = await tgSendPhotoMultipart(
+                env.BOT_TOKEN,
+                chatId,
+                buf,
+                fullImgUrl.split("/").pop()?.split("?")[0] || "product.jpg",
+                imgResp.headers.get("content-type") || "image/jpeg",
+                photoCaption,
+                {
+                  parse_mode: "HTML",
+                  ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+                },
+              );
+            }
+          }
+        } catch {
+          // keep original error
+        }
+      }
+    } else {
+      res = await tgApi(env.BOT_TOKEN, "sendMessage", {
+        chat_id: chatId,
+        text: caption,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      });
+    }
     if (res.ok) {
       sent++;
     } else {

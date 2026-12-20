@@ -160,8 +160,8 @@ productsRoutes.post("/upload-image", async (c) => {
       },
     });
   } else {
-    if (file.size > 1_800_000) {
-      return c.json({ detail: "R2 yoqilmaguncha rasm hajmi 1.8 MB dan oshmasligi kerak" }, 413);
+    if (file.size > 950_000) {
+      return c.json({ detail: "Rasm hajmi 950 KB dan oshmasligi kerak (avtomatik siqiladi)" }, 413);
     }
     await c.env.DB.prepare(
       "INSERT OR REPLACE INTO uploaded_images (filename, content_type, data) VALUES (?, ?, ?)",

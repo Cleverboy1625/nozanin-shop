@@ -130,6 +130,7 @@ let currentProduct = null;
 let editingProductId = null;
 let sellerTab = "mahsulot";
 let sellerOrderFilter = "hammasi";
+let sellerCategoryFilter = "hammasi";
 let admins = [];
 let promos = [];
 let shopUsers = [];
@@ -2181,6 +2182,7 @@ function renderSeller(){
   if(sellerTab==='mahsulot'){
     const expProd = document.getElementById('exportProductsCsv');
     if(expProd) expProd.onclick = ()=> downloadCsv('/api/products/export/csv', 'ombor-qoldigi.csv');
+    document.querySelectorAll('[data-seller-cat]').forEach(el=> el.onclick = ()=>{ sellerCategoryFilter = el.dataset.sellerCat; renderSeller(); });
     document.querySelectorAll('[data-publish]').forEach(el=> el.onclick = ()=> openPostStudio(el.dataset.publish));
     document.querySelectorAll('[data-edit]').forEach(el=> el.onclick = ()=> openProductEditor(el.dataset.edit));
     document.querySelectorAll('[data-del]').forEach(el=> el.onclick = ()=> deleteProduct(el.dataset.del));
@@ -2408,11 +2410,35 @@ async function loadShopUsers(){
 
 function renderContentManager(){
   return `
+    <section class="uz-cat-list">
+      <div style="padding:14px 16px 8px;display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <div style="font-size:17px;font-weight:800;color:var(--ink);">Katalog kategoriyalari</div>
+          <div style="font-size:12px;color:var(--muted);">${categories.length} ta bo‘lim · Bosib mahsulotlarni ko‘ring</div>
+        </div>
+      </div>
+      ${categories.map(c=>{
+        const cnt = products.filter(p=>p.category===c.slug).length;
+        return `
+        <div class="uz-cat-row" style="cursor:default;">
+          <button type="button" data-admin-open-cat="${escapeHtml(c.slug)}" style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;border:0;background:transparent;text-align:left;cursor:pointer;padding:0;">
+            <div class="uz-cat-thumb">${categoryThumbHtml(c.slug, c.icon)}</div>
+            <div class="uz-cat-meta">
+              <div class="uz-cat-name">${escapeHtml(c.name)}</div>
+              <div class="uz-cat-count">${cnt} ta mahsulot · /${escapeHtml(c.slug)}</div>
+            </div>
+            <span class="uz-cat-chev">›</span>
+          </button>
+          <button type="button" class="icon-btn danger" data-delete-category="${c.id}" aria-label="O'chirish">🗑</button>
+        </div>`;
+      }).join('')}
+    </section>
+
     <div class="studio-card">
       <div class="studio-card-head">
         <div>
-          <div class="studio-card-title">Yangi kategoriya qo‘shish</div>
-          <div class="studio-card-sub">Katalogda real rasm yoki belgi bilan ko‘rinadi</div>
+          <div class="studio-card-title">+ Yangi kategoriya qo‘shish</div>
+          <div class="studio-card-sub">Katalogda chiroyli ko‘rinishda avtomatik chiqadi</div>
         </div>
       </div>
       <div class="field-label" style="margin-top:0;">Kategoriya nomi</div>
@@ -2422,26 +2448,6 @@ function renderContentManager(){
         <input id="newCategoryIcon" value="✨" maxlength="10" placeholder="Emoji">
       </div>
       <button class="btn-primary" id="createCategoryBtn">Kategoriya qo‘shish</button>
-    </div>
-
-    <div class="studio-card">
-      <div class="studio-card-head">
-        <div>
-          <div class="studio-card-title">Mavjud kategoriyalar (${categories.length})</div>
-          <div class="studio-card-sub">Katalog ro‘yxatida ko‘rinadigan bo‘limlar</div>
-        </div>
-      </div>
-      ${categories.map(c=>`
-        <div class="top-row">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <div class="uz-cat-thumb" style="width:38px;height:38px;border-radius:10px;">${categoryThumbHtml(c.slug, c.icon)}</div>
-            <div>
-              <div style="font-weight:700;color:var(--ink);">${escapeHtml(c.name)}</div>
-              <div style="font-size:11.5px;color:var(--muted);">/${escapeHtml(c.slug)}</div>
-            </div>
-          </div>
-          <button class="icon-btn danger" data-delete-category="${c.id}">🗑</button>
-        </div>`).join('')}
     </div>
 
     <div class="studio-card">
@@ -2464,7 +2470,16 @@ function renderContentManager(){
 }
 
 function bindContentManager(){
-  document.getElementById('createCategoryBtn').onclick = async ()=>{ try { await api('/api/categories', {method:'POST', body:JSON.stringify({name:document.getElementById('newCategoryName').value.trim(), slug:document.getElementById('newCategorySlug').value.trim(), icon:document.getElementById('newCategoryIcon').value.trim() || '✨', active:true})}); categories=await api('/api/categories'); renderSeller(); renderCustomer(); } catch(e) { showToast(e.message); } };
+  document.querySelectorAll('[data-admin-open-cat]').forEach(btn=>{
+    btn.onclick = ()=>{
+      pushNav();
+      sellerCategoryFilter = btn.dataset.adminOpenCat;
+      sellerTab = 'mahsulot';
+      renderSeller();
+      updateBackButtons();
+    };
+  });
+  document.getElementById('createCategoryBtn').onclick = async ()=>{ try { await api('/api/categories', {method:'POST', body:JSON.stringify({name:document.getElementById('newCategoryName').value.trim(), slug:document.getElementById('newCategorySlug').value.trim(), icon:document.getElementById('newCategoryIcon').value.trim() || '✨', active:true})}); categories=await api('/api/categories'); renderSeller(); renderCustomer(); showToast('Kategoriya qo‘shildi ✓'); } catch(e) { showToast(e.message); } };
   document.getElementById('saveHeroBtn').onclick = async ()=>{ try { heroBanner=await api('/api/hero', {method:'PUT', body:JSON.stringify({title:document.getElementById('heroTitle').value.trim(), subtitle:document.getElementById('heroSubtitle').value.trim(), image_url:document.getElementById('heroImage').value.trim() || null, button_text:document.getElementById('heroButton').value.trim(), button_link:'', active:true})}); renderSeller(); renderCustomer(); showToast('Banner saqlandi ✓'); } catch(e) { showToast(e.message); } };
   document.querySelectorAll('[data-delete-category]').forEach(button=>button.onclick=async()=>{ if(!confirm("Kategoriyani o'chirasizmi?")) return; try { await api(`/api/categories/${button.dataset.deleteCategory}`, {method:'DELETE'}); categories=await api('/api/categories'); renderSeller(); renderCustomer(); showToast("Kategoriya o'chirildi"); } catch(e) { showToast(e.message); } });
 }
@@ -2767,12 +2782,30 @@ function renderSellerProducts(){
   if(products.length===0) return `<div class="empty-state"><div class="big">📦</div>Hozircha mahsulot qo‘shilmagan</div>`;
   const totalStockQty = products.reduce((sum, p) => sum + totalStock(p), 0);
   const lowStockCount = products.filter(p => totalStock(p) <= 5).length;
+  const adminCats = [
+    { id: 'hammasi', label: 'Barchasi', icon: '✨', count: products.length },
+    ...categories.map(c => ({ id: c.slug, label: c.name, icon: c.icon, count: products.filter(p => p.category === c.slug).length })),
+  ];
+  const visibleProds = sellerCategoryFilter === 'hammasi' ? products : products.filter(p => p.category === sellerCategoryFilter);
   return `
     <div class="seller-kpis">
       <div class="seller-kpi"><div class="label">Jami qoldiq</div><div class="value">${totalStockQty}</div><div class="sub">${products.length} ta mahsulot</div></div>
       <div class="seller-kpi"><div class="label">Kam qolgan</div><div class="value" style="color:${lowStockCount?'var(--danger)':'var(--ok)'}">${lowStockCount}</div><div class="sub">5 donadan kam</div></div>
     </div>
-    <div class="plist">${products.map(p=>{
+    <section class="studio-card" style="padding:12px;">
+      <div class="studio-card-head" style="margin-bottom:8px;">
+        <div class="studio-card-title" style="font-size:14.5px;">Kategoriyalar bo‘yicha</div>
+        <span class="studio-card-sub">${visibleProds.length} ta mahsulot</span>
+      </div>
+      <div class="category-row">
+        ${adminCats.map(c=>`
+          <button type="button" class="market-category ${sellerCategoryFilter===c.id?'active':''}" data-seller-cat="${escapeHtml(c.id)}">
+            <i class="category-icon">${categoryThumbHtml(c.id, c.icon)}</i>
+            <span>${escapeHtml(c.label)} (${c.count})</span>
+          </button>`).join('')}
+      </div>
+    </section>
+    <div class="plist">${visibleProds.length ? visibleProds.map(p=>{
       const stock = totalStock(p);
       const stockBadge = stock <= 0 ? `<span class="stock-pill zero">Tugagan</span>` : stock <= 5 ? `<span class="stock-pill low">${stock} dona</span>` : `<span class="stock-pill ok">${stock} dona</span>`;
       return `
@@ -2789,7 +2822,7 @@ function renderSellerProducts(){
           ${isAdmin ? `<button class="icon-btn danger" data-del="${p.id}" title="O‘chirish">🗑</button>` : ''}
         </div>
       </div>`;
-    }).join('')}</div>`;
+    }).join('') : `<div class="studio-card"><div class="empty-state" style="padding:22px;">Bu kategoriyada hozircha mahsulot yo‘q</div></div>`}</div>`;
 }
 
 function renderSellerOrders(){
@@ -2855,6 +2888,25 @@ async function openProductEditor(id){
   document.getElementById('overlay').classList.add('show');
 }
 
+async function compressImageForUpload(file){
+  if(!file || file.size <= 700000) return file;
+  try{
+    const bmp = await createImageBitmap(file);
+    const maxDim = 1280;
+    const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.84));
+    if(blob && blob.size > 0){
+      return new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+    }
+  }catch(e){}
+  return file;
+}
+
 function drawProductEditor(p){
   document.getElementById('sheet').innerHTML = `
     <button class="close" id="closeSheet">✕</button>
@@ -2863,13 +2915,23 @@ function drawProductEditor(p){
     <div class="field-label">Nomi</div>
     <input type="text" id="pName" value="${escapeHtml(p.name||'')}" placeholder="Masalan: Ipak ko'ylak">
     <div class="field-label">Kategoriya</div>
-    <div class="opts">
-      ${categories.map(c=>`<div class="opt ${p.category===c.slug?'selected':''}" data-catv="${c.slug}">${c.icon} ${c.name}</div>`).join('')}
+    <div class="uz-cat-pick-grid">
+      ${categories.map(c=>`
+        <button type="button" class="uz-cat-pick ${p.category===c.slug?'selected':''}" data-catv="${escapeHtml(c.slug)}">
+          <div class="uz-cat-pick-thumb">${categoryThumbHtml(c.slug, c.icon)}</div>
+          <span>${escapeHtml(c.name)}</span>
+        </button>`).join('')}
     </div>
     ${isAdmin ? `<div class="field-label">Sotuvchi</div><select id="pSeller" style="width:100%;padding:11px;border:1.5px solid var(--market-line);border-radius:12px;"><option value="">Biriktirilmagan</option>${admins.filter(a=>a.role==='seller').map(a=>`<option value="${a.id}" ${p.seller_id===a.id?'selected':''}>${a.full_name || a.telegram_user_id}${a.orders_enabled?'':' (muzlatilgan)'}</option>`).join('')}</select>` : ''}
-    <div class="field-label">Asosiy rasm (URL yoki yuklang)</div>
-    <input type="text" id="pImage" value="${p.image_url||''}" placeholder="https://.../rasm.jpg">
-    <input type="file" id="pImageFile" accept="image/*" style="margin-top:8px;">
+    <div class="field-label">Asosiy rasm (yuklang yoki URL)</div>
+    <div class="uz-editor-photo-box">
+      <div class="uz-editor-photo-preview" id="pImagePreview">${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="">` : (p.emoji || '📸')}</div>
+      <div style="flex:1;min-width:0;">
+        <input type="file" id="pImageFile" accept="image/*" style="padding:8px;">
+        <div style="font-size:11px;color:var(--muted);margin-top:4px;">Katta rasmlar avtomatik siqilib platformaga saqlanadi</div>
+      </div>
+    </div>
+    <input type="text" id="pImage" value="${escapeHtml(p.image_url||'')}" placeholder="/product-images/... yoki https://...">
     <div class="field-label">Qo'shimcha rasmlar (URL, vergul bilan)</div>
     <input type="text" id="pImages" value="" placeholder="Yangi rasm URLlarini vergul bilan kiriting">
     ${(p.images||[]).length ? `<div class="oitem" style="margin-top:8px;">${p.images.map(i=>`<span style="display:inline-flex;align-items:center;gap:4px;margin:2px 4px 2px 0;">🖼️ <button type="button" class="icon-btn" data-delete-extra-image="${i.id}">✕</button></span>`).join('')}</div>` : ''}
@@ -2928,20 +2990,42 @@ function drawProductEditor(p){
   }
   drawVariants();
   document.getElementById('closeSheet').onclick = closeSheet;
-  document.querySelectorAll('[data-catv]').forEach(el=>{ el.onclick = ()=>{ p.category = el.dataset.catv; drawProductEditor(p); }; });
+  document.querySelectorAll('[data-catv]').forEach(el=>{
+    el.onclick = ()=>{
+      p.name = document.getElementById('pName')?.value || p.name;
+      p.image_url = document.getElementById('pImage')?.value || p.image_url;
+      p.emoji = document.getElementById('pEmoji')?.value || p.emoji;
+      p.description = document.getElementById('pDesc')?.value || p.description;
+      p.size_guide = document.getElementById('pSizeGuide')?.value || p.size_guide;
+      p.category = el.dataset.catv;
+      drawProductEditor(p);
+    };
+  });
   document.getElementById('addVariant').onclick = ()=>{ p.variants.push({label:'', color:'', price:0, stock_qty:0}); drawVariants(); };
+  const imgUrlInput = document.getElementById('pImage');
+  if(imgUrlInput) imgUrlInput.oninput = ()=>{
+    const val = imgUrlInput.value.trim();
+    const prev = document.getElementById('pImagePreview');
+    if(prev) prev.innerHTML = val ? `<img src="${escapeHtml(val)}" alt="">` : (p.emoji || '📸');
+  };
   const fileInput = document.getElementById('pImageFile');
   if(fileInput) fileInput.onchange = async ()=>{
-    const file = fileInput.files[0];
-    if(!file) return;
+    const rawFile = fileInput.files[0];
+    if(!rawFile) return;
+    showToast("Rasm yuklanmoqda...");
+    const file = await compressImageForUpload(rawFile);
     const fd = new FormData();
     fd.append('file', file);
     try{
-      const res = await fetch(API_BASE + '/api/products/upload-image', {method:'POST', headers:{'X-Telegram-Init-Data': INIT_DATA}, body: fd});
+      const headers = {};
+      if(INIT_DATA) headers['X-Telegram-Init-Data'] = INIT_DATA;
+      const res = await fetch(API_BASE + '/api/products/upload-image', {method:'POST', headers, credentials:'include', body: fd});
       if(!res.ok){ const j = await res.json().catch(()=>({})); throw new Error(j.detail||'Rasm yuklashda xatolik'); }
       const data = await res.json();
       p.image_url = data.url;
       document.getElementById('pImage').value = data.url;
+      const prev = document.getElementById('pImagePreview');
+      if(prev) prev.innerHTML = `<img src="${escapeHtml(data.url)}" alt="">`;
       showToast("Rasm yuklandi ✓");
     }catch(e){ showToast(e.message); }
   };

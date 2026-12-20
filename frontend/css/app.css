@@ -2844,6 +2844,80 @@ textarea {
   background: var(--ink);
   color: #fff;
 }
+
+/* Uzum Real-Photo Category Picker Grid inside Admin Panel */
+.uz-cat-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.uz-cat-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: 16px;
+  border: 1.5px solid var(--line);
+  background: var(--surface-2);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.14s, background 0.14s;
+}
+.uz-cat-pick.selected {
+  border: 2px solid var(--uzum);
+  background: var(--uzum-soft);
+}
+.uz-cat-pick-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+}
+.uz-cat-pick-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.uz-cat-pick span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.uz-editor-photo-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 15px;
+  background: var(--surface-2);
+  border: 1.5px dashed #CFD3DE;
+  margin-bottom: 8px;
+}
+.uz-editor-photo-preview {
+  width: 64px;
+  height: 76px;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  flex-shrink: 0;
+}
+.uz-editor-photo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
 .variant-head, .variant-row {
   display: grid;
   grid-template-columns: 1.1fr 0.9fr 1fr 1fr 0.8fr 30px;

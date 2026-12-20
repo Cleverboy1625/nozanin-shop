@@ -11,6 +11,7 @@ import {
   buildDailyReport,
   buildProductSnapshot,
   getAdminTelegramIds,
+  loadStoredImageBytes,
   LOW_STOCK_THRESHOLD,
   parseChatTargets,
   publishProductPost,
@@ -18,6 +19,7 @@ import {
   sendDailyReportToAdmins,
   sendTelegramMessage,
   tgApi,
+  tgSendPhotoMultipart,
 } from "../lib/telegram";
 import type { AdminRow, AppEnv, ProductRow, VariantRow } from "../lib/types";
 import { STATUS_LABELS } from "../routes/orders";
@@ -31,6 +33,16 @@ interface TgUser {
 
 interface TgPhotoSize {
   file_id: string;
+  width?: number;
+  height?: number;
+  file_size?: number;
+}
+
+interface TgDocument {
+  file_id: string;
+  file_name?: string;
+  mime_type?: string;
+  file_size?: number;
 }
 
 interface TgMessage {
@@ -38,7 +50,9 @@ interface TgMessage {
   from?: TgUser;
   chat: { id: number; type: string };
   text?: string;
+  caption?: string;
   photo?: TgPhotoSize[];
+  document?: TgDocument;
 }
 
 interface TgCallbackQuery {
@@ -57,6 +71,7 @@ export interface TelegramUpdate {
 interface NewProductDraft {
   step: "photo" | "name" | "category" | "price" | "details";
   image_url: string | null;
+  telegram_file_id?: string | null;
   name: string;
   category: string;
   price: number;
@@ -432,30 +447,61 @@ async function sendCourierOrders(env: AppEnv, chatId: number, userId: number) {
   }
 }
 
-async function downloadTelegramPhotoToR2(env: AppEnv, fileId: string): Promise<string | null> {
-  if (!env.BOT_TOKEN) return null;
-  const info = await tgApi(env.BOT_TOKEN, "getFile", { file_id: fileId });
-  const filePath = (info.result as { file_path?: string } | undefined)?.file_path;
-  if (!info.ok || !filePath) return null;
-  const resp = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${filePath}`);
-  if (!resp.ok) return null;
-  const bytes = await resp.arrayBuffer();
-  const extMatch = filePath.match(/\.(jpg|jpeg|png|webp|gif)$/i);
-  const ext = extMatch ? extMatch[0].toLowerCase() : ".jpg";
-  const filename = `${crypto.randomUUID().replace(/-/g, "")}${ext}`;
-  const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-  if (env.IMAGES) {
-    await env.IMAGES.put(filename, bytes, {
-      httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" },
-    });
-  } else {
-    await env.DB.prepare(
-      "INSERT OR REPLACE INTO uploaded_images (filename, content_type, data) VALUES (?, ?, ?)",
-    )
-      .bind(filename, mime, new Uint8Array(bytes))
-      .run();
+const D1_MAX_IMAGE_BYTES = 900_000;
+
+async function downloadTelegramPhotoToStorage(
+  env: AppEnv,
+  candidates: Array<{ file_id: string; file_size?: number }>,
+): Promise<{ imageUrl: string; fileId: string } | null> {
+  if (!env.BOT_TOKEN || !candidates.length) return null;
+
+  // Prefer the largest variant that safely fits D1 (or any size when R2 is enabled), falling back to smaller sizes
+  const ordered = env.IMAGES
+    ? [...candidates].reverse()
+    : [
+        ...candidates.filter((c) => !c.file_size || c.file_size <= D1_MAX_IMAGE_BYTES).reverse(),
+        ...candidates.filter((c) => c.file_size && c.file_size > D1_MAX_IMAGE_BYTES).reverse(),
+      ];
+
+  for (const cand of ordered) {
+    try {
+      const info = await tgApi(env.BOT_TOKEN, "getFile", { file_id: cand.file_id });
+      const filePath = (info.result as { file_path?: string } | undefined)?.file_path;
+      if (!info.ok || !filePath) continue;
+
+      const resp = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${filePath}`);
+      if (!resp.ok) continue;
+
+      const bytes = await resp.arrayBuffer();
+      if (!bytes.byteLength) continue;
+      if (!env.IMAGES && bytes.byteLength > D1_MAX_IMAGE_BYTES) {
+        // Try next smaller photo resolution so D1 never fails with SQLITE_TOOBIG
+        continue;
+      }
+
+      const extMatch = filePath.match(/\.(jpg|jpeg|png|webp|gif)$/i);
+      const ext = extMatch ? extMatch[0].toLowerCase() : ".jpg";
+      const filename = `${crypto.randomUUID().replace(/-/g, "")}${ext}`;
+      const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : ext === ".gif" ? "image/gif" : "image/jpeg";
+
+      if (env.IMAGES) {
+        await env.IMAGES.put(filename, bytes, {
+          httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" },
+        });
+      } else {
+        await env.DB.prepare(
+          "INSERT OR REPLACE INTO uploaded_images (filename, content_type, data) VALUES (?, ?, ?)",
+        )
+          .bind(filename, mime, new Uint8Array(bytes))
+          .run();
+      }
+      return { imageUrl: `/product-images/${filename}`, fileId: cand.file_id };
+    } catch (err) {
+      console.error("Bot photo store attempt failed:", err instanceof Error ? err.message : String(err));
+      continue;
+    }
   }
-  return `/product-images/${filename}`;
+  return null;
 }
 
 function parseDetailsInput(rawText: string, price: number, oldPrice: number | null) {
@@ -531,7 +577,11 @@ async function finalizeWizardProduct(
     userId,
     "sales",
   );
-  const pub = await publishProductPost(env, snapshot, { style: "sales", originUrl });
+  const pub = await publishProductPost(env, snapshot, {
+    style: "sales",
+    originUrl,
+    telegramFileId: draft.telegram_file_id || null,
+  });
 
   let statusLine: string;
   if (pub.sent_count > 0) {
@@ -1090,15 +1140,32 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
         const varsRes = await env.DB.prepare("SELECT * FROM variants WHERE product_id = ?").bind(pid).all<VariantRow>();
         const snapshot = await buildProductSnapshot(env, { ...prod, variants: varsRes.results || [] });
         const caption = generateProductPostCopy(snapshot, "sales");
-        await sendTelegramMessage(env, chatId, caption, {
-          parse_mode: "HTML",
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: "🛒 Mini App orqali buyurtma berish", web_app: { url: webappUrl } }],
-              [{ text: "🏠 Bosh menyu", callback_data: "menu:home" }],
-            ],
-          },
-        });
+        const replyMarkup = {
+          inline_keyboard: [
+            [{ text: "🛒 Mini App orqali buyurtma berish", web_app: { url: webappUrl } }],
+            [{ text: "🏠 Bosh menyu", callback_data: "menu:home" }],
+          ],
+        };
+        const storedPhoto = await loadStoredImageBytes(env, prod.image_url, webappUrl);
+        let sentPhoto = false;
+        if (storedPhoto) {
+          const pr = await tgSendPhotoMultipart(
+            env.BOT_TOKEN,
+            chatId,
+            storedPhoto.bytes,
+            storedPhoto.filename,
+            storedPhoto.contentType,
+            caption.slice(0, 1020),
+            { parse_mode: "HTML", reply_markup: replyMarkup },
+          );
+          sentPhoto = pr.ok;
+        }
+        if (!sentPhoto) {
+          await sendTelegramMessage(env, chatId, caption, {
+            parse_mode: "HTML",
+            reply_markup: replyMarkup,
+          });
+        }
         return;
       }
     }
@@ -1215,20 +1282,36 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
   const draft = await getDraft(env.DB, userId);
   if (draft) {
     if (draft.step === "photo") {
+      const photoCandidates: Array<{ file_id: string; file_size?: number }> = [];
       if (msg.photo && msg.photo.length) {
-        const largest = msg.photo[msg.photo.length - 1];
-        draft.image_url = await downloadTelegramPhotoToR2(env, largest.file_id);
+        photoCandidates.push(...msg.photo);
+      } else if (msg.document && (msg.document.mime_type || "").startsWith("image/")) {
+        photoCandidates.push({ file_id: msg.document.file_id, file_size: msg.document.file_size });
+      }
+      if (photoCandidates.length) {
+        const stored = await downloadTelegramPhotoToStorage(env, photoCandidates);
+        if (!stored) {
+          await sendTelegramMessage(
+            env,
+            chatId,
+            "⚠️ Rasmni saqlab bo‘lmadi (hajmi juda katta bo‘lishi mumkin). Iltimos, rasmni oddiy foto sifatida (siqilgan holda) qayta yuboring:",
+            { reply_markup: newProdCancelKeyboard("newprod:skip_photo") },
+          );
+          return;
+        }
+        draft.image_url = stored.imageUrl;
+        draft.telegram_file_id = stored.fileId;
         draft.step = "name";
         await saveDraft(env.DB, userId, draft);
         await sendTelegramMessage(
           env,
           chatId,
-          "✅ Rasm qabul qilindi!\n\n✏️ <b>Yangi mahsulot (2/5)</b>\n\nMahsulot <b>nomini</b> yozing:",
+          "✅ Rasm muvaffaqiyatli yuklandi va platformaga saqlandi!\n\n✏️ <b>Yangi mahsulot (2/5)</b>\n\nMahsulot <b>nomini</b> yozing:",
           { parse_mode: "HTML", reply_markup: newProdCancelKeyboard() },
         );
         return;
       }
-      await sendTelegramMessage(env, chatId, "📸 Iltimos, mahsulot rasmini yuboring yoki o'tkazib yuboring.", {
+      await sendTelegramMessage(env, chatId, "📸 Iltimos, mahsulot rasmini yuboring (foto yoki rasm fayli) yoki o'tkazib yuboring.", {
         reply_markup: newProdCancelKeyboard("newprod:skip_photo"),
       });
       return;
