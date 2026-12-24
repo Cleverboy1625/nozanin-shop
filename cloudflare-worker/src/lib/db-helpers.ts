@@ -1,3 +1,4 @@
+import { parseAttributesJson } from "./category-schemas";
 import { getTashkentDateStr, getTashkentDayUtcBounds } from "./telegram";
 import type { AdminRow, AppEnv, ProductRow, StoreSettingsRow, VariantRow } from "./types";
 
@@ -30,6 +31,7 @@ export interface UpsertShopUserInput {
   saved_address?: string | null;
   saved_latitude?: string | null;
   saved_longitude?: string | null;
+  avatar_url?: string | null;
 }
 
 export interface ShopUserRow {
@@ -43,6 +45,7 @@ export interface ShopUserRow {
   saved_address: string | null;
   saved_latitude: string | null;
   saved_longitude: string | null;
+  avatar_url?: string | null;
   created_at: string;
   last_seen_at: string;
 }
@@ -87,14 +90,15 @@ export async function upsertShopUser(db: D1Database, input: UpsertShopUserInput)
     const savedAddress = input.saved_address?.trim() ? input.saved_address.trim() : existing.saved_address;
     const savedLat = input.saved_latitude !== undefined && input.saved_latitude !== null ? String(input.saved_latitude) : existing.saved_latitude;
     const savedLng = input.saved_longitude !== undefined && input.saved_longitude !== null ? String(input.saved_longitude) : existing.saved_longitude;
+    const avatarUrl = input.avatar_url !== undefined ? (input.avatar_url?.trim() || null) : (existing.avatar_url ?? null);
 
     await db
       .prepare(
         `UPDATE shop_users
-         SET first_name = ?, last_name = ?, username = ?, language = ?, phone = ?, saved_address = ?, saved_latitude = ?, saved_longitude = ?, last_seen_at = ?
+         SET first_name = ?, last_name = ?, username = ?, language = ?, phone = ?, saved_address = ?, saved_latitude = ?, saved_longitude = ?, avatar_url = ?, last_seen_at = ?
          WHERE telegram_user_id = ?`,
       )
-      .bind(firstName, lastName, username, lang, phone, savedAddress, savedLat, savedLng, ts, input.telegram_user_id)
+      .bind(firstName, lastName, username, lang, phone, savedAddress, savedLat, savedLng, avatarUrl, ts, input.telegram_user_id)
       .run();
   }
 
@@ -109,7 +113,7 @@ export async function hydrateProducts(db: D1Database, products: ProductRow[], vi
   const ids = products.map((p) => p.id);
   const placeholders = ids.map(() => "?").join(",");
 
-  const [variantsRes, ratingsRes, favsRes] = await Promise.all([
+  const [variantsRes, ratingsRes, favsRes, sellersRes, catMinRes] = await Promise.all([
     db.prepare(`SELECT * FROM variants WHERE product_id IN (${placeholders})`).bind(...ids).all<VariantRow>(),
     db
       .prepare(
@@ -123,6 +127,28 @@ export async function hydrateProducts(db: D1Database, products: ProductRow[], vi
           .bind(viewerUserId, ...ids)
           .all<{ product_id: string }>()
       : Promise.resolve({ results: [] as Array<{ product_id: string }> }),
+    db
+      .prepare(
+        `SELECT a.id, a.full_name, a.telegram_user_id, a.avatar_url, a.role,
+                (SELECT COUNT(p2.id) FROM products p2 WHERE p2.seller_id = a.id) AS products_count
+         FROM admins a`,
+      )
+      .all<{
+        id: string;
+        full_name: string | null;
+        telegram_user_id: number;
+        avatar_url: string | null;
+        role: string;
+        products_count: number;
+      }>(),
+    db
+      .prepare(
+        `SELECT p.category, MIN(v.price) AS min_price, COUNT(DISTINCT p.id) AS cat_count
+         FROM products p JOIN variants v ON v.product_id = p.id
+         WHERE v.price > 0
+         GROUP BY p.category`,
+      )
+      .all<{ category: string; min_price: number; cat_count: number }>(),
   ]);
 
   const varMap = new Map<string, VariantRow[]>();
@@ -139,9 +165,42 @@ export async function hydrateProducts(db: D1Database, products: ProductRow[], vi
     });
   }
   const favSet = new Set((favsRes.results || []).map((f) => f.product_id));
+  const sellerMap = new Map(
+    (sellersRes.results || []).map((s) => [
+      s.id,
+      {
+        id: s.id,
+        name: (s.full_name || "").trim() || `Sotuvchi #${s.telegram_user_id}`,
+        avatar_url: s.avatar_url || null,
+        role: s.role,
+        products_count: Number(s.products_count || 0),
+      },
+    ]),
+  );
+  const catMinMap = new Map(
+    (catMinRes.results || []).map((c) => [
+      c.category,
+      { minPrice: Number(c.min_price || 0), count: Number(c.cat_count || 0) },
+    ]),
+  );
+
+  const nowMs = Date.now();
+  const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
   return products.map((p) => {
     const rt = ratingMap.get(p.id) || { rating: 0, count: 0 };
+    const vars = varMap.get(p.id) || [];
+    const minVarPrice = vars.length ? Math.min(...vars.map((v) => v.price)) : 0;
+    const catInfo = catMinMap.get(p.category);
+    const isCheapestInCategory = Boolean(
+      minVarPrice > 0 &&
+        catInfo &&
+        catInfo.minPrice > 0 &&
+        minVarPrice <= Math.round(catInfo.minPrice * 1.05),
+    );
+    const createdMs = Date.parse(p.created_at || "");
+    const isNew = Number.isFinite(createdMs) ? nowMs - createdMs <= THIRTY_DAYS_MS : false;
+
     return {
       id: p.id,
       name: p.name,
@@ -150,7 +209,13 @@ export async function hydrateProducts(db: D1Database, products: ProductRow[], vi
       description: p.description,
       image_url: p.image_url,
       seller_id: p.seller_id,
-      variants: varMap.get(p.id) || [],
+      seller_info: p.seller_id ? (sellerMap.get(p.seller_id) ?? null) : null,
+      is_original: Boolean(p.is_original),
+      is_new: isNew,
+      is_cheapest_in_category: isCheapestInCategory,
+      attributes: parseAttributesJson(p.attributes_json),
+      created_at: p.created_at,
+      variants: vars,
       rating: rt.rating,
       rating_count: rt.count,
       is_favorite: favSet.has(p.id),
@@ -168,6 +233,7 @@ export interface OrderRow {
   note: string | null;
   total: number;
   status: string;
+  payment_method?: string;
   seller_id: string | null;
   courier_id: string | null;
   delivery_latitude: string | null;
@@ -265,6 +331,7 @@ export async function hydrateOrders(db: D1Database, orders: OrderRow[], viewerAd
       note: o.note,
       total: o.total,
       status: o.status,
+      payment_method: o.payment_method || "naqd",
       created_at: o.created_at,
       items: itemsMap.get(o.id) || [],
       status_events: eventsMap.get(o.id) || [],

@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import { hydrateProducts } from "../lib/db-helpers";
+import { fuzzyScore } from "../lib/fuzzy";
 import type { AppEnv, AppVariables, ProductRow } from "../lib/types";
 
 export const searchRoutes = new Hono<{ Bindings: AppEnv; Variables: AppVariables }>();
 
 searchRoutes.get("/products", async (c) => {
-  const q = (c.req.query("q") || "").trim().toLowerCase();
+  const q = (c.req.query("q") || "").trim();
   const category = c.req.query("category");
   const minPrice = c.req.query("min_price") ? Number(c.req.query("min_price")) : null;
   const maxPrice = c.req.query("max_price") ? Number(c.req.query("max_price")) : null;
@@ -20,23 +21,39 @@ searchRoutes.get("/products", async (c) => {
       : await c.env.DB.prepare("SELECT * FROM products ORDER BY created_at DESC").all<ProductRow>();
 
   const hydrated = await hydrateProducts(c.env.DB, res.results || []);
-  const filtered = [];
+  const scored: Array<{ score: number; item: Record<string, unknown> }> = [];
+
   for (const p of hydrated) {
-    if (q && !p.name.toLowerCase().includes(q) && !(p.description || "").toLowerCase().includes(q)) continue;
     if (!p.variants.length) continue;
     if (minPrice !== null && !p.variants.some((v) => v.price >= minPrice)) continue;
     if (maxPrice !== null && !p.variants.some((v) => v.price <= maxPrice)) continue;
     if (size && !p.variants.some((v) => v.label === size)) continue;
     if (color && !p.variants.some((v) => (v.color || "").toLowerCase() === color.toLowerCase())) continue;
-    filtered.push({
-      id: p.id,
-      name: p.name,
-      category: p.category,
-      description: p.description,
-      image_url: p.image_url,
-      price: Math.min(...p.variants.map((v) => v.price)),
-      rating: p.rating,
+
+    const attrText = Object.values(p.attributes || {}).join(" ");
+    const sellerText = p.seller_info?.name || "";
+    const score = q ? fuzzyScore(q, p.name, p.category, p.description, attrText, sellerText) : 100;
+    if (q && score <= 0) continue;
+
+    scored.push({
+      score,
+      item: {
+        id: p.id,
+        name: p.name,
+        category: p.category,
+        description: p.description,
+        image_url: p.image_url,
+        price: Math.min(...p.variants.map((v) => v.price)),
+        rating: p.rating,
+        is_original: p.is_original,
+        is_new: p.is_new,
+        is_cheapest_in_category: p.is_cheapest_in_category,
+        match_score: score,
+        is_fuzzy: q ? score < 90 : false,
+      },
     });
   }
-  return c.json(filtered);
+
+  scored.sort((a, b) => b.score - a.score);
+  return c.json(scored.map((s) => s.item));
 });

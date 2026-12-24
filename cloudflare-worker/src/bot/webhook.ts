@@ -1,4 +1,5 @@
 import { getAdminRow, isConfiguredAdmin } from "../lib/auth";
+import { getCategorySchema } from "../lib/category-schemas";
 import { escapeTgHtml, formatMoney, generateProductPostCopy, type PostStyle } from "../lib/copywriting";
 import {
   buildCourierCashSummary,
@@ -81,20 +82,20 @@ interface NewProductDraft {
 const STATUS_BADGES: Record<string, string> = {
   yangi: "🆕 Yangi",
   tayyor: "📦 Tayyorlanmoqda",
-  yolda: "🛵 Yo'lda",
+  yolda: "🛵 Yo‘lda",
   yetkazildi: "✅ Yetkazildi",
   bekor: "❌ Bekor qilindi",
 };
 
 export const BOT_COMMANDS = [
-  { command: "start", description: "Do'konni ochish va bosh menyu" },
+  { command: "start", description: "Do‘konni ochish va bosh menyu" },
   { command: "catalog", description: "Mahsulotlar katalogi / Каталог" },
   { command: "orders", description: "Buyurtmalarim / Мои заказы" },
   { command: "lang", description: "Tilni tanlash / Выбрать язык" },
   { command: "contact", description: "Aloqa / Контакты" },
   { command: "help", description: "Yordam / Помощь" },
   { command: "admin", description: "Admin/sotuvchi paneli" },
-  { command: "newproduct", description: "Yangi mahsulot qo'shish va kanalga joylash" },
+  { command: "newproduct", description: "Yangi mahsulot qo‘shish va kanalga joylash" },
   { command: "channel", description: "Sotuvchi kanali yoki guruhini ulash" },
   { command: "courier", description: "Kuryer buyurtmalari va naqd hisob" },
 ];
@@ -109,7 +110,7 @@ function resolveWebappUrl(env: AppEnv, originUrl: string): string {
 function shopKeyboard(webappUrl: string, role: string | null, lang = "uz") {
   const ru = lang === "ru";
   const rows: Array<Array<Record<string, unknown>>> = [
-    [{ text: ru ? "🛍 Открыть магазин" : "🛍 Do'konni ochish", web_app: { url: webappUrl } }],
+    [{ text: ru ? "🛍 Открыть магазин" : "🛍 Do‘konni ochish", web_app: { url: webappUrl } }],
     [
       { text: ru ? "📦 Каталог" : "📦 Katalog", callback_data: "menu:catalog" },
       { text: ru ? "🧾 Мои заказы" : "🧾 Buyurtmalarim", callback_data: "menu:orders" },
@@ -118,7 +119,7 @@ function shopKeyboard(webappUrl: string, role: string | null, lang = "uz") {
       { text: ru ? "📞 Контакты" : "📞 Aloqa", callback_data: "menu:contact" },
       { text: ru ? "❓ Помощь" : "❓ Yordam", callback_data: "menu:help" },
     ],
-    [{ text: "🌐 Til: O'zbek / Русский", callback_data: "menu:lang" }],
+    [{ text: "🌐 Til: O‘zbek / Русский", callback_data: "menu:lang" }],
   ];
   if (role === "admin" || role === "seller") {
     rows.push([{ text: ru ? "📊 Панель управления" : "📊 Boshqaruv hisoboti", callback_data: "menu:admin" }]);
@@ -132,7 +133,7 @@ function languageKeyboard() {
   return {
     inline_keyboard: [
       [
-        { text: "🇺🇿 O'zbekcha", callback_data: "lang:uz" },
+        { text: "🇺🇿 O‘zbekcha", callback_data: "lang:uz" },
         { text: "🇷🇺 Русский", callback_data: "lang:ru" },
       ],
       [{ text: "⬅️ Orqaga / Назад", callback_data: "menu:home" }],
@@ -159,7 +160,7 @@ function adminPanelKeyboard(webappUrl: string) {
 
 function newProdCancelKeyboard(skipCallback?: string) {
   const rows: Array<Array<Record<string, unknown>>> = [];
-  if (skipCallback) rows.push([{ text: "⏭ O'tkazib yuborish", callback_data: skipCallback }]);
+  if (skipCallback) rows.push([{ text: "⏭ O‘tkazib yuborish", callback_data: skipCallback }]);
   rows.push([{ text: "❌ Bekor qilish", callback_data: "newprod:cancel" }]);
   return { inline_keyboard: rows };
 }
@@ -213,7 +214,7 @@ async function welcomeText(env: AppEnv, userName?: string, lang = "uz"): Promise
     return `${greet}🛍 <b>${storeName}</b> — добро пожаловать в наш интернет-магазин!\n\nОткройте магазин кнопкой ниже или посмотрите каталог и свои заказы прямо в боте.`;
   }
   const greet = userName ? `Assalomu alaykum, <b>${escapeTgHtml(userName)}</b>!\n\n` : "";
-  return `${greet}🛍 <b>${storeName}</b> — ${escapeTgHtml(store.tagline || "onlayn do'konimizga xush kelibsiz!")}\n\nQuyidagi tugma orqali do'konni oching yoki katalog va buyurtmalaringizni to'g'ridan-to'g'ri botda ko'ring.`;
+  return `${greet}🛍 <b>${storeName}</b> — ${escapeTgHtml(store.tagline || "onlayn do‘konimizga xush kelibsiz!")}\n\nQuyidagi tugma orqali do‘konni oching yoki katalog va buyurtmalaringizni to‘g‘ridan-to‘g‘ri botda ko‘ring.`;
 }
 
 async function contactText(env: AppEnv, lang = "uz"): Promise<string> {
@@ -246,9 +247,9 @@ function helpText(lang = "uz"): string {
     );
   }
   return (
-    "❓ <b>Yordam va tez-tez so'raladigan savollar</b>\n\n" +
-    "1. <b>Qanday buyurtma beraman?</b>\n«🛍 Do'konni ochish» tugmasini bosing, mahsulot tanlang va savat orqali tasdiqlang.\n\n" +
-    "2. <b>Yetkazish va to'lov:</b>\nTo'lov yetkazib berishda naqd pulda.\n\n" +
+    "❓ <b>Yordam va tez-tez so‘raladigan savollar</b>\n\n" +
+    "1. <b>Qanday buyurtma beraman?</b>\n«🛍 Do‘konni ochish» tugmasini bosing, mahsulot tanlang va savat orqali tasdiqlang.\n\n" +
+    "2. <b>Yetkazish va to‘lov:</b>\nTo‘lov yetkazib berishda naqd pulda.\n\n" +
     "3. <b>Buyruqlar:</b>\n/start — Bosh menyu\n/catalog — Katalog\n/orders — Buyurtmalarim\n/lang — Til\n/contact — Aloqa"
   );
 }
@@ -272,7 +273,7 @@ async function buildAdminSummary(env: AppEnv): Promise<string> {
     `• Sotilgan mahsulotlar: <b>${report.items_sold} dona</b>\n` +
     `• Faol buyurtmalar: <b>${activeOrders?.cnt || 0} ta</b>\n` +
     `• Jami mahsulotlar: <b>${prodCount?.cnt || 0} ta</b>\n` +
-    `• Ro'yxatdagi mijozlar: <b>${usersCount?.cnt || 0} ta</b>\n` +
+    `• Ro‘yxatdagi mijozlar: <b>${usersCount?.cnt || 0} ta</b>\n` +
     `• Kam qolgan variantlar (≤${LOW_STOCK_THRESHOLD}): <b>${lowStock?.cnt || 0} ta</b>`
   );
 }
@@ -284,12 +285,12 @@ async function channelHelpText(env: AppEnv, userId: number): Promise<string> {
   return (
     "📢 <b>Kanal / guruhga avtomatik post sozlamasi</b>\n\n" +
     `• Shaxsiy kanalingiz: <code>${escapeTgHtml(staff?.channel_id || "Ulanmagan")}</code>\n` +
-    `• Do'kon umumiy kanali: <code>${escapeTgHtml(store.channel_id || "Ulanmagan")}</code>\n` +
-    `• Hozir yuboriladigan manzillar: <b>${targets.length ? escapeTgHtml(targets.join(", ")) : "Yo'q"}</b>\n\n` +
+    `• Do‘kon umumiy kanali: <code>${escapeTgHtml(store.channel_id || "Ulanmagan")}</code>\n` +
+    `• Hozir yuboriladigan manzillar: <b>${targets.length ? escapeTgHtml(targets.join(", ")) : "Yo‘q"}</b>\n\n` +
     "<b>Qanday ulash kerak?</b>\n" +
-    "1. Botni kanalingiz yoki guruhingizga <b>Admin</b> qilib qo'shing.\n" +
+    "1. Botni kanalingiz yoki guruhingizga <b>Admin</b> qilib qo‘shing.\n" +
     "2. Yuboring: <code>/channel @kanalingiz</code> yoki <code>/channel -1001234567890</code>\n" +
-    "O'chirish: <code>/channel off</code>"
+    "O‘chirish: <code>/channel off</code>"
   );
 }
 
@@ -307,10 +308,10 @@ async function sendCatalog(env: AppEnv, chatId: number, webappUrl: string, editM
     }
   }
   if (row.length) rows.push(row);
-  rows.push([{ text: "🛍 To'liq do'konni ochish", web_app: { url: webappUrl } }]);
+  rows.push([{ text: "🛍 To‘liq do‘konni ochish", web_app: { url: webappUrl } }]);
   rows.push([{ text: "⬅️ Bosh menyu", callback_data: "menu:home" }]);
 
-  const text = "📦 <b>Katalog</b>\n\nQaysi bo'limdagi mahsulotlarni ko'rmoqchisiz?";
+  const text = "📦 <b>Katalog</b>\n\nQaysi bo‘limdagi mahsulotlarni ko‘rmoqchisiz?";
   if (editMessageId) {
     await tgApi(env.BOT_TOKEN, "editMessageText", {
       chat_id: chatId,
@@ -340,7 +341,7 @@ async function sendUserOrders(env: AppEnv, chatId: number, userId: number, webap
     await sendTelegramMessage(
       env,
       chatId,
-      "📭 Sizda hozircha buyurtmalar yo'q.\nDo'kondan mahsulot tanlab ilk buyurtmangizni bering!",
+      "📭 Sizda hozircha buyurtmalar yo‘q.\nDo‘kondan mahsulot tanlab ilk buyurtmangizni bering!",
       { reply_markup: shopKeyboard(webappUrl, role, lang) },
     );
     return;
@@ -403,7 +404,7 @@ async function sendCourierOrders(env: AppEnv, chatId: number, userId: number) {
     >();
   const orders = ordersRes.results || [];
   if (!orders.length) {
-    await sendTelegramMessage(env, chatId, `${cashHeader}\nSizga biriktirilgan faol buyurtma yo'q.`, {
+    await sendTelegramMessage(env, chatId, `${cashHeader}\nSizga biriktirilgan faol buyurtma yo‘q.`, {
       parse_mode: "HTML",
     });
     return;
@@ -550,13 +551,35 @@ async function finalizeWizardProduct(
   const cat = await env.DB.prepare("SELECT icon FROM categories WHERE slug = ?")
     .bind(draft.category)
     .first<{ icon: string }>();
-  const emoji = cat?.icon || "🛍";
+  const schema = getCategorySchema(draft.category);
+  const emoji = cat?.icon || schema.defaultEmoji || "🛍";
   const productId = crypto.randomUUID();
+  const parsedAttrs: Record<string, string> = {};
+  const descLines: string[] = [];
+  for (const rawLine of String(description || "").split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const colon = line.indexOf(":");
+    if (colon > 1 && colon < 32) {
+      const kLabel = line.slice(0, colon).trim().toLowerCase();
+      const val = line.slice(colon + 1).trim();
+      const matched = schema.fields.find(
+        (f) => f.key.toLowerCase() === kLabel || f.label.toLowerCase().includes(kLabel),
+      );
+      if (matched && val) {
+        parsedAttrs[matched.key] = val;
+        continue;
+      }
+    }
+    descLines.push(line);
+  }
+  const finalDesc = descLines.join("\n").trim();
+  const attrsJson = Object.keys(parsedAttrs).length ? JSON.stringify(parsedAttrs) : null;
 
   const stmts: D1PreparedStatement[] = [
     env.DB.prepare(
-      "INSERT INTO products (id, name, category, emoji, description, image_url, seller_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).bind(productId, draft.name, draft.category, emoji, description, draft.image_url, sellerId),
+      "INSERT INTO products (id, name, category, emoji, description, image_url, seller_id, is_original, attributes_json) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)",
+    ).bind(productId, draft.name, draft.category, emoji, finalDesc, draft.image_url, sellerId, attrsJson),
   ];
   const varRows: VariantRow[] = [];
   for (const v of variants) {
@@ -574,7 +597,18 @@ async function finalizeWizardProduct(
 
   const snapshot = await buildProductSnapshot(
     env,
-    { id: productId, name: draft.name, category: draft.category, emoji, description, image_url: draft.image_url, seller_id: sellerId, variants: varRows },
+    {
+      id: productId,
+      name: draft.name,
+      category: draft.category,
+      emoji,
+      description: finalDesc,
+      image_url: draft.image_url,
+      seller_id: sellerId,
+      is_original: false,
+      attributes: parsedAttrs,
+      variants: varRows,
+    },
     userId,
     "sales",
   );
@@ -596,7 +630,7 @@ async function finalizeWizardProduct(
   await sendTelegramMessage(
     env,
     chatId,
-    `✅ <b>Mahsulot do'konga qo'shildi!</b>\n\n${statusLine}\n\n<b>Post ko'rinishi:</b>\n──────────────\n${pub.caption}`,
+    `✅ <b>Mahsulot do‘konga qo‘shildi!</b>\n\n${statusLine}\n\n<b>Post ko‘rinishi:</b>\n──────────────\n${pub.caption}`,
     {
       parse_mode: "HTML",
       reply_markup: {
@@ -607,7 +641,7 @@ async function finalizeWizardProduct(
             { text: "⚡ Qisqa", callback_data: `poststyle:minimal:${productId}` },
           ],
           [{ text: "📣 Kanalga qayta yuborish", callback_data: `repost:sales:${productId}` }],
-          [{ text: "➕ Yana mahsulot qo'shish", callback_data: "admin:new_product" }],
+          [{ text: "➕ Yana mahsulot qo‘shish", callback_data: "admin:new_product" }],
         ],
       },
     },
@@ -631,7 +665,7 @@ async function askCategoryStep(env: AppEnv, chatId: number) {
   }
   if (row.length) rows.push(row);
   rows.push([{ text: "❌ Bekor qilish", callback_data: "newprod:cancel" }]);
-  await sendTelegramMessage(env, chatId, "📂 <b>Yangi mahsulot (3/5)</b>\n\nKategoriyani tanlang:", {
+  await sendTelegramMessage(env, chatId, "📂 <b>Yangi mahsulot qo‘shish (1/5)</b>\n\nAvval mahsulot <b>kategoriyasini</b> tanlang:", {
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: rows },
   });
@@ -643,13 +677,8 @@ async function startNewProductWizard(env: AppEnv, chatId: number, userId: number
     await sendTelegramMessage(env, chatId, "Bu buyruq faqat administrator va sotuvchilar uchun.");
     return;
   }
-  await saveDraft(env.DB, userId, { step: "photo", image_url: null, name: "", category: "kiyim", price: 0, old_price: null });
-  await sendTelegramMessage(
-    env,
-    chatId,
-    "➕ <b>Yangi mahsulot qo'shish (1/5)</b>\n\n📸 Mahsulot <b>rasmini</b> yuboring.\n<i>(Rasmsiz davom etish uchun pastdagi tugmani bosing.)</i>",
-    { parse_mode: "HTML", reply_markup: newProdCancelKeyboard("newprod:skip_photo") },
-  );
+  await saveDraft(env.DB, userId, { step: "category", image_url: null, name: "", category: "kiyim", price: 0, old_price: null });
+  await askCategoryStep(env, chatId);
 }
 
 export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, originUrl: string): Promise<void> {
@@ -688,7 +717,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
           reply_markup: shopKeyboard(webappUrl, role, lang),
         });
       }
-      await answer(lang === "uz" ? "Til o'zgartirildi ✓" : "Язык изменён ✓");
+      await answer(lang === "uz" ? "Til o‘zgartirildi ✓" : "Язык изменён ✓");
       return;
     }
 
@@ -742,7 +771,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
         await sendCourierOrders(env, chatId, userId);
       } else if (action === "admin") {
         if (role !== "admin" && role !== "seller") {
-          await answer("Bu bo'lim faqat admin/sotuvchilar uchun", true);
+          await answer("Bu bo‘lim faqat admin/sotuvchilar uchun", true);
           return;
         }
         const txt = await buildAdminSummary(env);
@@ -772,7 +801,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
       const catName = escapeTgHtml(cat?.name || slug);
       if (!prods.length) {
         await sendCatalog(env, chatId, webappUrl, msgId);
-        await answer("Bu bo'limda hali mahsulot yo'q");
+        await answer("Bu bo‘limda hali mahsulot yo‘q");
         return;
       }
       const rows: Array<Array<Record<string, unknown>>> = [];
@@ -785,13 +814,13 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
       }
       rows.push([
         { text: "⬅️ Kategoriyalar", callback_data: "menu:catalog" },
-        { text: "🛍 Do'kon", web_app: { url: webappUrl } },
+        { text: "🛍 Do‘kon", web_app: { url: webappUrl } },
       ]);
       if (msgId) {
         await tgApi(env.BOT_TOKEN, "editMessageText", {
           chat_id: chatId,
           message_id: msgId,
-          text: `📂 <b>${catName}</b> (${prods.length} ta mahsulot)\n\nBatafsil ko'rish uchun mahsulotni tanlang:`,
+          text: `📂 <b>${catName}</b> (${prods.length} ta mahsulot)\n\nBatafsil ko‘rish uchun mahsulotni tanlang:`,
           parse_mode: "HTML",
           reply_markup: { inline_keyboard: rows },
         });
@@ -834,7 +863,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
     if (data.startsWith("admin:")) {
       const role = await getUserRole(env, userId);
       if (role !== "admin" && role !== "seller") {
-        await answer("Ruxsat yo'q", true);
+        await answer("Ruxsat yo‘q", true);
         return;
       }
       const action = data.slice(6);
@@ -886,7 +915,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
           await tgApi(env.BOT_TOKEN, "editMessageText", {
             chat_id: chatId,
             message_id: msgId,
-            text: "❌ Mahsulot qo'shish bekor qilindi.",
+            text: "❌ Mahsulot qo‘shish bekor qilindi.",
           });
         }
         await answer("Bekor qilindi");
@@ -897,25 +926,27 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
         await answer("Jarayon topilmadi, /newproduct yuboring", true);
         return;
       }
-      if (action === "skip_photo") {
+      if (action.startsWith("cat:")) {
+        draft.category = action.slice(4);
+        draft.step = "photo";
+        await saveDraft(env.DB, userId, draft);
+        const schema = getCategorySchema(draft.category);
+        await sendTelegramMessage(
+          env,
+          chatId,
+          `📸 <b>Yangi mahsulot (2/5)</b>\n\nKategoriya tanlandi: <b>${escapeTgHtml(draft.category)}</b> ${schema.defaultEmoji}\nEndi mahsulot <b>rasmini</b> yuboring.\n<i>(Rasmsiz davom etish uchun pastdagi tugmani bosing.)</i>`,
+          { parse_mode: "HTML", reply_markup: newProdCancelKeyboard("newprod:skip_photo") },
+        );
+        await answer();
+      } else if (action === "skip_photo") {
         draft.image_url = null;
         draft.step = "name";
         await saveDraft(env.DB, userId, draft);
+        const schema = getCategorySchema(draft.category);
         await sendTelegramMessage(
           env,
           chatId,
-          "✏️ <b>Yangi mahsulot (2/5)</b>\n\nMahsulot <b>nomini</b> yozing:\nMasalan: <i>Ipak ko'ylak</i>",
-          { parse_mode: "HTML", reply_markup: newProdCancelKeyboard() },
-        );
-        await answer();
-      } else if (action.startsWith("cat:")) {
-        draft.category = action.slice(4);
-        draft.step = "price";
-        await saveDraft(env.DB, userId, draft);
-        await sendTelegramMessage(
-          env,
-          chatId,
-          "💰 <b>Yangi mahsulot (4/5)</b>\n\nNarxni so'mda yozing:\n• Oddiy narx: <code>250000</code>\n• Chegirmali (yangi va eski): <code>250000 320000</code>",
+          `✏️ <b>Yangi mahsulot (3/5)</b>\n\nMahsulot <b>nomini</b> yozing:\n<i>${escapeTgHtml(schema.namePlaceholder)}</i>`,
           { parse_mode: "HTML", reply_markup: newProdCancelKeyboard() },
         );
         await answer();
@@ -937,7 +968,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
     if (data.startsWith("poststyle:")) {
       const role = await getUserRole(env, userId);
       if (role !== "admin" && role !== "seller") {
-        await answer("Ruxsat yo'q", true);
+        await answer("Ruxsat yo‘q", true);
         return;
       }
       const parts = data.split(":");
@@ -970,7 +1001,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
                 { text: "⚡ Qisqa", callback_data: `poststyle:minimal:${productId}` },
               ],
               [{ text: "📣 Shu uslubda kanalga joylash", callback_data: `repost:${style}:${productId}` }],
-              [{ text: "➕ Yana mahsulot qo'shish", callback_data: "admin:new_product" }],
+              [{ text: "➕ Yana mahsulot qo‘shish", callback_data: "admin:new_product" }],
             ],
           },
         });
@@ -982,7 +1013,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
     if (data.startsWith("repost:")) {
       const role = await getUserRole(env, userId);
       if (role !== "admin" && role !== "seller") {
-        await answer("Ruxsat yo'q", true);
+        await answer("Ruxsat yo‘q", true);
         return;
       }
       const rest = data.slice(7);
@@ -999,7 +1030,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
       }
       const actor = await getAdminRow(env.DB, userId);
       if (role !== "admin" && (!actor || prod.seller_id !== actor.id)) {
-        await answer("Faqat o'zingizning mahsulotingizni joylaysiz", true);
+        await answer("Faqat o‘zingizning mahsulotingizni joylaysiz", true);
         return;
       }
       const varsRes = await env.DB.prepare("SELECT * FROM variants WHERE product_id = ?").bind(productId).all<VariantRow>();
@@ -1023,7 +1054,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
         return;
       }
       if (order.status === "bekor" || order.status === "yetkazildi") {
-        await answer("Bu buyurtmani bekor qilib bo'lmaydi", true);
+        await answer("Bu buyurtmani bekor qilib bo‘lmaydi", true);
         return;
       }
       if (Date.now() - Date.parse(order.created_at) > 6 * 3600 * 1000) {
@@ -1095,7 +1126,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
       const orderId = data.slice(9);
       const order = await env.DB.prepare("SELECT * FROM orders WHERE id = ?").bind(orderId).first<OrderRow>();
       if (!order || order.telegram_user_id !== userId || order.status !== "yolda") {
-        await answer("Bu buyurtmani tasdiqlab bo'lmaydi", true);
+        await answer("Bu buyurtmani tasdiqlab bo‘lmaydi", true);
         return;
       }
       await env.DB.batch([
@@ -1256,14 +1287,14 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
         .run();
       staff = (await getAdminRow(env.DB, userId))!;
     }
-    if (["off", "clear", "none", "ochir", "o'chir"].includes(arg.toLowerCase())) {
+    if (["off", "clear", "none", "ochir", "o‘chir"].includes(arg.toLowerCase())) {
       await env.DB.prepare("UPDATE admins SET channel_id = NULL WHERE id = ?").bind(staff.id).run();
       await sendTelegramMessage(env, chatId, "✅ Shaxsiy kanal/guruh uzildi.");
       return;
     }
     const targets = parseChatTargets(arg);
     if (!targets.length) {
-      await sendTelegramMessage(env, chatId, "⚠️ Noto'g'ri format. Masalan: <code>/channel @kanalingiz</code>", {
+      await sendTelegramMessage(env, chatId, "⚠️ Noto‘g‘ri format. Masalan: <code>/channel @kanalingiz</code>", {
         parse_mode: "HTML",
       });
       return;
@@ -1273,7 +1304,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
     await sendTelegramMessage(
       env,
       chatId,
-      `✅ <b>Kanal/guruh saqlandi:</b> <code>${escapeTgHtml(joined)}</code>\n\nEndi yangi mahsulot qo'shganingizda chiroyli post avtomatik joylanadi! 🚀`,
+      `✅ <b>Kanal/guruh saqlandi:</b> <code>${escapeTgHtml(joined)}</code>\n\nEndi yangi mahsulot qo‘shganingizda chiroyli post avtomatik joylanadi! 🚀`,
       { parse_mode: "HTML" },
     );
     return;
@@ -1304,28 +1335,34 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
         draft.telegram_file_id = stored.fileId;
         draft.step = "name";
         await saveDraft(env.DB, userId, draft);
+        const schema = getCategorySchema(draft.category);
         await sendTelegramMessage(
           env,
           chatId,
-          "✅ Rasm muvaffaqiyatli yuklandi va platformaga saqlandi!\n\n✏️ <b>Yangi mahsulot (2/5)</b>\n\nMahsulot <b>nomini</b> yozing:",
+          `✅ Rasm muvaffaqiyatli yuklandi va platformaga saqlandi!\n\n✏️ <b>Yangi mahsulot (3/5)</b>\n\nMahsulot <b>nomini</b> yozing:\n<i>${escapeTgHtml(schema.namePlaceholder)}</i>`,
           { parse_mode: "HTML", reply_markup: newProdCancelKeyboard() },
         );
         return;
       }
-      await sendTelegramMessage(env, chatId, "📸 Iltimos, mahsulot rasmini yuboring (foto yoki rasm fayli) yoki o'tkazib yuboring.", {
+      await sendTelegramMessage(env, chatId, "📸 Iltimos, mahsulot rasmini yuboring (foto yoki rasm fayli) yoki o‘tkazib yuboring.", {
         reply_markup: newProdCancelKeyboard("newprod:skip_photo"),
       });
       return;
     }
     if (draft.step === "name") {
       if (text.length < 2 || text.length > 200) {
-        await sendTelegramMessage(env, chatId, "⚠️ Mahsulot nomini 2–200 belgi oralig'ida yozing.");
+        await sendTelegramMessage(env, chatId, "⚠️ Mahsulot nomini 2–200 belgi oralig‘ida yozing.");
         return;
       }
       draft.name = text;
-      draft.step = "category";
+      draft.step = "price";
       await saveDraft(env.DB, userId, draft);
-      await askCategoryStep(env, chatId);
+      await sendTelegramMessage(
+        env,
+        chatId,
+        "💰 <b>Yangi mahsulot (4/5)</b>\n\nNarxni so‘mda yozing:\n• Oddiy narx: <code>250000</code>\n• Chegirmali (yangi va eski): <code>250000 320000</code>",
+        { parse_mode: "HTML", reply_markup: newProdCancelKeyboard() },
+      );
       return;
     }
     if (draft.step === "category") {
@@ -1346,10 +1383,15 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
       draft.old_price = nums.length > 1 && nums[1] > nums[0] ? nums[1] : null;
       draft.step = "details";
       await saveDraft(env.DB, userId, draft);
+      const schema = getCategorySchema(draft.category);
+      const sampleAttrLines = schema.fields
+        .slice(0, 3)
+        .map((f) => `${f.label}: ${f.placeholder.replace(/^Masalan:\s*/i, "").split("/")[0].trim()}`)
+        .join("\n");
       await sendTelegramMessage(
         env,
         chatId,
-        "📏 <b>Yangi mahsulot (5/5)</b>\n\nO'lcham, rang, soni va qisqa tavsifni yozing:\n<code>S, M, L | Oq, Qora | 10\nYengil tabiiy mato</code>",
+        `📏 <b>Yangi mahsulot (5/5) — Kategoriya xususiyatlari</b>\n\n1-qatorda ${escapeTgHtml(schema.variantLabelTitle.toLowerCase())}, rang va sonini, keyingi qatorlarda xususiyatlarni yozing:\n<code>${escapeTgHtml(schema.variantPlaceholder.replace(/\s*\/\s*/g, ", "))} | Oq, Qora | 10\n${escapeTgHtml(sampleAttrLines)}</code>`,
         { parse_mode: "HTML", reply_markup: newProdCancelKeyboard("newprod:skip_details") },
       );
       return;
@@ -1364,7 +1406,7 @@ export async function handleTelegramUpdate(env: AppEnv, update: TelegramUpdate, 
   // Fallback prompt
   const role = await getUserRole(env, userId);
   const lang = await getUserLang(env, userId);
-  await sendTelegramMessage(env, chatId, "Quyidagi tugmalar orqali do'kondan foydalanishingiz mumkin 👇", {
+  await sendTelegramMessage(env, chatId, "Quyidagi tugmalar orqali do‘kondan foydalanishingiz mumkin 👇", {
     reply_markup: shopKeyboard(webappUrl, role, lang),
   });
 }
@@ -1380,7 +1422,7 @@ export async function setupTelegramWebhookAndMenu(env: AppEnv, originUrl: string
     }),
     tgApi(env.BOT_TOKEN, "setMyCommands", { commands: BOT_COMMANDS }),
     tgApi(env.BOT_TOKEN, "setChatMenuButton", {
-      menu_button: { type: "web_app", text: "🛍 Do'kon", web_app: { url: webappUrl } },
+      menu_button: { type: "web_app", text: "🛍 Do‘kon", web_app: { url: webappUrl } },
     }),
   ]);
   return { webhook_url: webhookUrl, webhook: whRes.ok, commands: cmdRes.ok, menu_button: menuRes.ok };

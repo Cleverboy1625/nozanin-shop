@@ -48,6 +48,8 @@ function formatAdminOut(env: AppEnv, staff: AdminRow, stats?: StaffMetrics) {
     can_manage_products: staff.can_manage_products !== 0,
     can_manage_orders: staff.can_manage_orders !== 0,
     can_publish_channel: staff.can_publish_channel !== 0,
+    ad_exchange_opt_in: Boolean(staff.ad_exchange_opt_in),
+    avatar_url: staff.avatar_url || null,
     phone: staff.phone,
     address: staff.address,
     latitude: staff.latitude,
@@ -246,13 +248,21 @@ adminsRoutes.patch("/profile", async (c) => {
     typeof body.orders_enabled === "boolean" ? (body.orders_enabled ? 1 : 0) : admin.orders_enabled;
   const channelId =
     typeof body.channel_id === "string" ? body.channel_id.trim() || null : admin.channel_id;
+  const adExchangeOptIn =
+    typeof body.ad_exchange_opt_in === "boolean"
+      ? body.ad_exchange_opt_in
+        ? 1
+        : 0
+      : admin.ad_exchange_opt_in
+        ? 1
+        : 0;
 
   await c.env.DB.prepare(
     `UPDATE admins
-     SET full_name = ?, phone = ?, address = ?, latitude = ?, longitude = ?, daily_order_limit = ?, remaining_order_slots = ?, orders_enabled = ?, channel_id = ?
+     SET full_name = ?, phone = ?, address = ?, latitude = ?, longitude = ?, daily_order_limit = ?, remaining_order_slots = ?, orders_enabled = ?, channel_id = ?, ad_exchange_opt_in = ?
      WHERE id = ?`,
   )
-    .bind(fullName, phone, address, latitude, longitude, dailyLimit, remaining, ordersEnabled, channelId, admin.id)
+    .bind(fullName, phone, address, latitude, longitude, dailyLimit, remaining, ordersEnabled, channelId, adExchangeOptIn, admin.id)
     .run();
 
   const updated = (await getAdminRow(c.env.DB, user.id))!;
@@ -399,12 +409,20 @@ adminsRoutes.patch("/:adminId", async (c) => {
     isProtected ? 1 : body.can_manage_orders !== undefined ? (body.can_manage_orders ? 1 : 0) : staff.can_manage_orders !== 0 ? 1 : 0;
   const nextCanPublish =
     isProtected ? 1 : body.can_publish_channel !== undefined ? (body.can_publish_channel ? 1 : 0) : staff.can_publish_channel !== 0 ? 1 : 0;
+  const nextAdExchangeOptIn =
+    (body as { ad_exchange_opt_in?: boolean }).ad_exchange_opt_in !== undefined
+      ? (body as { ad_exchange_opt_in?: boolean }).ad_exchange_opt_in
+        ? 1
+        : 0
+      : staff.ad_exchange_opt_in
+        ? 1
+        : 0;
 
   await c.env.DB.prepare(
     `UPDATE admins
      SET full_name = ?, role = ?, daily_order_limit = ?, remaining_order_slots = ?, channel_id = ?,
          orders_enabled = ?, is_frozen = ?, frozen_reason = ?,
-         can_manage_products = ?, can_manage_orders = ?, can_publish_channel = ?
+         can_manage_products = ?, can_manage_orders = ?, can_publish_channel = ?, ad_exchange_opt_in = ?
      WHERE id = ?`,
   )
     .bind(
@@ -419,6 +437,7 @@ adminsRoutes.patch("/:adminId", async (c) => {
       nextCanProducts,
       nextCanOrders,
       nextCanPublish,
+      nextAdExchangeOptIn,
       staff.id,
     )
     .run();
@@ -481,12 +500,13 @@ adminsRoutes.post("", async (c) => {
   const canProducts = body.can_manage_products === false ? 0 : 1;
   const canOrders = body.can_manage_orders === false ? 0 : 1;
   const canPublish = body.can_publish_channel === false ? 0 : 1;
+  const adOptIn = (body as { ad_exchange_opt_in?: boolean }).ad_exchange_opt_in ? 1 : 0;
 
   await c.env.DB.prepare(
-    `INSERT INTO admins (id, telegram_user_id, full_name, role, daily_order_limit, remaining_order_slots, channel_id, orders_enabled, is_frozen, can_manage_products, can_manage_orders, can_publish_channel)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)`,
+    `INSERT INTO admins (id, telegram_user_id, full_name, role, daily_order_limit, remaining_order_slots, channel_id, orders_enabled, is_frozen, can_manage_products, can_manage_orders, can_publish_channel, ad_exchange_opt_in)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)`,
   )
-    .bind(id, tgId, body.full_name?.trim() || null, role, limit, limit, body.channel_id?.trim() || null, canProducts, canOrders, canPublish)
+    .bind(id, tgId, body.full_name?.trim() || null, role, limit, limit, body.channel_id?.trim() || null, canProducts, canOrders, canPublish, adOptIn)
     .run();
 
   const created = (await getAdminRow(c.env.DB, tgId))!;

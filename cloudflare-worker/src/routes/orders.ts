@@ -29,6 +29,13 @@ export const STATUS_LABELS: Record<string, string> = {
   bekor: "Bekor qilindi",
 };
 
+export const PAYMENT_LABELS: Record<string, string> = {
+  naqd: "Olganda naqd pulda",
+  karta: "Olganda karta orqali",
+  click: "Click o‘tkazma (olganda)",
+  payme: "Payme o‘tkazma (olganda)",
+};
+
 ordersRoutes.post("", async (c) => {
   const user = await requireUser(c);
   if (user instanceof Response) return user;
@@ -40,10 +47,14 @@ ordersRoutes.post("", async (c) => {
     delivery_date?: string;
     note?: string | null;
     promo_code?: string | null;
+    payment_method?: string | null;
     delivery_latitude?: number | string | null;
     delivery_longitude?: number | string | null;
     items?: Array<{ variant_id?: string; qty?: number }>;
   };
+
+  const rawPayment = String(body.payment_method || "naqd").trim().toLowerCase();
+  const paymentMethod = ["naqd", "karta", "click", "payme"].includes(rawPayment) ? rawPayment : "naqd";
 
   const customerName = String(body.customer_name || "").trim();
   const customerPhone = String(body.customer_phone || "").trim();
@@ -171,8 +182,8 @@ ordersRoutes.post("", async (c) => {
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `INSERT INTO orders
-       (id, telegram_user_id, customer_name, customer_phone, customer_address, delivery_date, note, total, status, seller_id, delivery_latitude, delivery_longitude, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'yangi', ?, ?, ?, ?)`,
+       (id, telegram_user_id, customer_name, customer_phone, customer_address, delivery_date, note, total, status, payment_method, seller_id, delivery_latitude, delivery_longitude, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'yangi', ?, ?, ?, ?, ?)`,
     ).bind(
       orderId,
       user.id,
@@ -182,6 +193,7 @@ ordersRoutes.post("", async (c) => {
       deliveryDate,
       body.note || null,
       finalTotal,
+      paymentMethod,
       seller?.id ?? null,
       latStr,
       lngStr,
@@ -258,6 +270,7 @@ ordersRoutes.post("", async (c) => {
     `№ ${orderId.slice(0, 8)}\n` +
     `Mijoz: ${customerName}\n` +
     `Telefon: ${customerPhone}\n` +
+    `To‘lov turi: ${PAYMENT_LABELS[paymentMethod] || PAYMENT_LABELS.naqd}\n` +
     `Manzil: ${customerAddress}\n` +
     `Yetkazish sanasi: ${deliveryDate}\n\n` +
     `${itemsText}${discountLine}\n\n` +

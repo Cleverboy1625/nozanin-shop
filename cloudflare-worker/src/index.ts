@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { handleTelegramUpdate, setupTelegramWebhookAndMenu, type TelegramUpdate } from "./bot/webhook";
 import { requireAdmin, timingSafeEqualStr } from "./lib/auth";
+import { securityAndRateLimitMiddleware } from "./lib/rate-limit";
 import {
   resetDailyCapacity,
   sendAbandonedCartReminders,
@@ -10,11 +11,14 @@ import {
 } from "./lib/telegram";
 import type { AppEnv, AppVariables } from "./lib/types";
 import { adminsRoutes } from "./routes/admins";
+import { adsRoutes } from "./routes/ads";
 import { analyticsRoutes } from "./routes/analytics";
 import { authRoutes } from "./routes/auth";
 import { cartRoutes } from "./routes/cart";
+import { chatRoutes } from "./routes/chat";
 import { contentRoutes } from "./routes/content";
 import { favoritesRoutes } from "./routes/favorites";
+import { geoRoutes } from "./routes/geo";
 import { loyaltyRoutes } from "./routes/loyalty";
 import { notificationsRoutes } from "./routes/notifications";
 import { ordersRoutes } from "./routes/orders";
@@ -26,6 +30,8 @@ import { statsRoutes } from "./routes/stats";
 import { usersRoutes } from "./routes/users";
 
 export const app = new Hono<{ Bindings: AppEnv; Variables: AppVariables }>();
+
+app.use("*", securityAndRateLimitMiddleware);
 
 app.use(
   "/api/*",
@@ -59,12 +65,15 @@ app.get("/healthz", (c) => c.json({ status: "ok", runtime: "cloudflare-workers" 
 // Mount all REST API routers with 100% parity
 app.route("/api/auth", authRoutes);
 app.route("/api/admins", adminsRoutes);
+app.route("/api/ads", adsRoutes);
 app.route("/api/settings", settingsRoutes);
 app.route("/api/users", usersRoutes);
 app.route("/api/products", productsRoutes);
 app.route("/api/orders", ordersRoutes);
 app.route("/api/promos", promosRoutes);
 app.route("/api/cart", cartRoutes);
+app.route("/api/chat", chatRoutes);
+app.route("/api/geo", geoRoutes);
 app.route("/api/favorites", favoritesRoutes);
 app.route("/api/search", searchRoutes);
 app.route("/api/stats", statsRoutes);

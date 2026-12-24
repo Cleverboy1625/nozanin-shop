@@ -38,6 +38,8 @@ export interface AdminRow {
   can_manage_products?: number;
   can_manage_orders?: number;
   can_publish_channel?: number;
+  ad_exchange_opt_in?: number;
+  avatar_url?: string | null;
   phone: string | null;
   address: string | null;
   latitude: string | null;
@@ -83,6 +85,8 @@ export interface ProductRow {
   description: string;
   image_url: string | null;
   seller_id: string | null;
+  is_original?: number;
+  attributes_json?: string | null;
   created_at: string;
 }
 

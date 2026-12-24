@@ -13,6 +13,8 @@
 <script src="/js/receipt.js"></script>
 <script src="/js/courier_widget.js"></script>
 <script src="/js/post_studio.js"></script>
+<script src="/js/ad_exchange.js"></script>
+<script src="/js/shop_enhancements.js"></script>
 </head>
 <body>
 
@@ -223,15 +225,28 @@ function renderSearchSuggest(show){
   const box = document.getElementById('searchSuggest');
   if(!box) return;
   if(!show){ box.classList.remove('show'); return; }
+  const qRaw = (document.getElementById('productSearch')?.value || searchQuery || '').trim();
   const recent = getRecentSearches();
   const popCats = categories.slice(0, 6);
-  const popProds = products.slice(0, 5);
+  let popProds = products.slice(0, 5);
+  let suggestProdTitle = 'Ommabop mahsulotlar';
+  if (qRaw && typeof fuzzyMatchProduct === 'function') {
+    const matches = products
+      .map(p => ({ p, score: fuzzyMatchProduct(p, qRaw) }))
+      .filter(x => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6);
+    if (matches.length) {
+      popProds = matches.map(x => x.p);
+      suggestProdTitle = matches[0].score < 90 ? `«${escapeHtml(qRaw)}» uchun o‘xshash variantlar` : 'Topilgan mahsulotlar';
+    }
+  }
   box.innerHTML = `
-    ${recent.length ? `
+    ${recent.length && !qRaw ? `
       <div class="suggest-head"><span>Oxirgi qidiruvlar</span><button type="button" id="clearRecentBtn">Tozalash</button></div>
       <div class="suggest-chips" style="margin-bottom:14px;">${recent.map(q=>`<button type="button" class="suggest-chip" data-recent-q="${escapeHtml(q)}">🕒 ${escapeHtml(q)}</button>`).join('')}</div>
     ` : ''}
-    ${popCats.length ? `
+    ${popCats.length && !qRaw ? `
       <div class="suggest-head"><span>Mashhur toifalar</span></div>
       <div class="suggest-cat-grid" style="margin-bottom:${popProds.length?'14px':'0'};">
         ${popCats.map(c=>{
@@ -247,7 +262,7 @@ function renderSearchSuggest(show){
       </div>
     ` : ''}
     ${popProds.length ? `
-      <div class="suggest-head"><span>Ommabop mahsulotlar</span></div>
+      <div class="suggest-head"><span>${suggestProdTitle}</span></div>
       <div class="suggest-prod-row">
         ${popProds.map(p=>{
           const minP = p.variants.length ? Math.min(...p.variants.map(v=>v.price)) : 0;
@@ -471,43 +486,67 @@ function clearLiveLocation(){
 }
 
 function requestLiveLocation({ onSuccess, onError, loadingText, successText }) {
-  const finish = (coords) => {
+  const finish = async (coords) => {
     clearLiveLocation();
-    const lat = Number(coords.latitude);
-    const lng = Number(coords.longitude);
+    const lat = Number(coords?.latitude);
+    const lng = Number(coords?.longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-      onError?.(new Error('Lokatsiya qiymatlari noto\'g\'ri keldi'));
+      onError?.(new Error('Lokatsiya qiymatlari noto‘g‘ri keldi'));
       return;
     }
-    onSuccess?.({ latitude: lat, longitude: lng });
+    const address = typeof resolveCoordsToAddress === 'function'
+      ? await resolveCoordsToAddress(lat, lng)
+      : `Toshkent (GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+    onSuccess?.({ latitude: lat, longitude: lng, address });
   };
 
+  if (loadingText) showToast(loadingText);
+
+  // 1) Telegram Bot API 8.0+ LocationManager
+  if (tg?.LocationManager && typeof tg.LocationManager.init === 'function') {
+    try {
+      tg.LocationManager.init(() => {
+        if (tg.LocationManager.isLocationAvailable) {
+          tg.LocationManager.getLocation((loc) => {
+            if (loc && Number.isFinite(Number(loc.latitude))) {
+              finish(loc);
+            } else {
+              fallbackBrowserGeo();
+            }
+          });
+        } else {
+          fallbackBrowserGeo();
+        }
+      });
+      return;
+    } catch (e) {}
+  }
+
+  // 2) Legacy Telegram requestLocation
   if (tg?.requestLocation && typeof tg.requestLocation === 'function') {
-    if (loadingText) showToast(loadingText);
     Promise.resolve(tg.requestLocation())
       .then((result) => finish(result || { latitude: tg.initDataUnsafe?.location?.latitude, longitude: tg.initDataUnsafe?.location?.longitude }))
-      .catch((err) => {
+      .catch(() => fallbackBrowserGeo());
+    return;
+  }
+
+  function fallbackBrowserGeo() {
+    if (!navigator.geolocation) {
+      onError?.(new Error('Brauzer lokatsiyani qo‘llab-quvvatlamaydi'));
+      return;
+    }
+    clearLiveLocation();
+    navigator.geolocation.getCurrentPosition(
+      (pos) => finish(pos.coords),
+      (err) => {
         clearLiveLocation();
-        onError?.(err || new Error('Lokatsiya ruxsati berilmadi'));
-      });
-    return;
+        onError?.(err || new Error('Lokatsiya olinmadi'));
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
+    );
   }
 
-  if (!navigator.geolocation) {
-    onError?.(new Error('Brauzer lokatsiya ma\'lumotini qo\'llamaydi'));
-    return;
-  }
-
-  if (loadingText) showToast(loadingText);
-  clearLiveLocation();
-  liveLocationWatchId = navigator.geolocation.watchPosition(
-    (pos) => finish(pos.coords),
-    (err) => {
-      clearLiveLocation();
-      onError?.(err || new Error('Lokatsiya olinmadi'));
-    },
-    { enableHighAccuracy: true, timeout: 20000, maximumAge: 1000 }
-  );
+  fallbackBrowserGeo();
 }
 
 const CATEGORY_IMAGES = {
@@ -725,6 +764,7 @@ function renderStaffMenu(){
         ...(isAdmin ? [{key:'dashboard', icon:'◈', label:'Boshqaruv markazi'}] : []),
         {key:'buyurtma', icon:'🧾', label:'Buyurtmalar', badge: activeOrdersCnt || null},
         ...(userRole !== 'courier' ? [{key:'mahsulot', icon:'📦', label:'Mahsulotlar', badge: products.length || null}] : []),
+        ...(userRole !== 'courier' ? [{key:'chatlar', icon:'💬', label:'Mijozlar chatlari'}] : []),
       ],
     },
     ...(isAdmin ? [{
@@ -733,6 +773,7 @@ function renderStaffMenu(){
         {key:'statistika', icon:'📊', label:'Kunlik statistika'},
         {key:'tahlil', icon:'📈', label:'Savdo tahlili'},
         {key:'mijozlar', icon:'📢', label:'Mijozlar va Xabar'},
+        {key:'reklama', icon:'🔁', label:'Reklama almashish'},
         {key:'promo', icon:'🏷️', label:'Promo-kodlar'},
       ],
     }, {
@@ -774,6 +815,8 @@ function renderStaffMenu(){
     if(target==='sotuvchi') api('/api/admins').then(res=>{ admins = res; renderSeller(); }).catch(()=>{});
     if(target==='statistika') loadStats();
     if(target==='tahlil') loadAnalytics();
+    if(target==='reklama') loadAdExchange();
+    if(target==='chatlar') loadSellerChatsTab();
   });
 }
 
@@ -922,18 +965,19 @@ function renderCustomer(){
     const sellerQuickActions = [
       { key: 'mahsulot', icon: '📦', name: 'Mahsulotlarim', meta: `${products.length} ta mahsulot` },
       { key: 'buyurtma', icon: '🧾', name: 'Buyurtmalar', meta: `${activeOrdersCount} ta faol` },
+      { key: 'chatlar', icon: '💬', name: 'Mijoz chatlari', meta: 'Savollarga javob' },
       { key: 'profile', icon: '🏪', name: 'Sotuvchi profili', meta: 'Kanal va sozlamalar' },
     ];
     const adminQuickActions = [
       { key: 'dashboard', icon: '◈', name: 'Admin panel', meta: 'Umumiy ko‘rsatkichlar' },
       { key: 'mahsulot', icon: '📦', name: 'Mahsulotlar', meta: `${products.length} ta mahsulot` },
       { key: 'buyurtma', icon: '🧾', name: 'Buyurtmalar', meta: `${activeOrdersCount} ta faol` },
-      { key: 'statistika', icon: '📊', name: 'Statistika', meta: 'Kunlik hisobot' },
+      { key: 'chatlar', icon: '💬', name: 'Mijoz chatlari', meta: 'Onlayn yozishmalar' },
+      { key: 'reklama', icon: '🔁', name: 'Reklama almashish', meta: 'Hamkor kanallar' },
       { key: 'sotuvchi', icon: '👥', name: 'Jamoa', meta: `${admins.length} ta xodim` },
-      { key: 'kontent', icon: '🖼️', name: 'Banner / Toifa', meta: 'Do‘kon ko‘rinishi' },
     ];
     const roleActions = isAdmin ? adminQuickActions : userRole === 'courier' ? courierQuickActions : isSeller ? sellerQuickActions : [];
-    const roleTitle = isAdmin ? 'Mahliyo Admin Studio' : userRole === 'courier' ? 'Kuryer Studio' : 'Sotuvchi Studio';
+    const roleTitle = isAdmin ? `${storeSettings.store_name || 'Saroy Savdo'} Studio` : userRole === 'courier' ? 'Kuryer Studio' : 'Sotuvchi Studio';
     const profileStats = [
       { key: 'orders', icon: '📦', label: 'Buyurtmalar', value: orders.length },
       { key: 'favorites', icon: '♥', label: 'Saralangan', value: favorites.size },
@@ -941,10 +985,12 @@ function renderCustomer(){
     ];
     const profileItems = [
       { key: 'edit_profile', icon: '👤', label: 'Shaxsiy ma’lumotlarim', right: '›' },
+      { key: 'chats', icon: '💬', label: 'Sotuvchilar bilan chatlarim', right: '›' },
       { key: 'orders', icon: '🛍️', label: 'Buyurtmalarim', right: `${orders.length} ›` },
       { key: 'favorites', icon: '♡', label: 'Saralangan mahsulotlar', right: `${favorites.size} ›` },
       { key: 'setting', icon: '🔔', label: 'Bildirishnomalar va til', right: '›' },
-      { key: 'contact', icon: '💬', label: 'Qo‘llab-quvvatlash', right: '›' },
+      { key: 'contact', icon: '📞', label: 'Qo‘llab-quvvatlash', right: '›' },
+      { key: 'legal', icon: '📜', label: 'Ommaviy oferta va qaytarish', right: '›' },
       { key: 'share', icon: '📤', label: 'Do‘stlar bilan ulashish', right: '›' },
       { key: 'help', icon: '❓', label: 'Savol-javoblar (FAQ)', right: '›' },
     ];
@@ -1013,12 +1059,17 @@ function renderCustomer(){
           </div>
         `
       },
+      legal: {
+        title: 'Oferta va qaytarish shartlari',
+        body: typeof buildLegalPolicyHtml === 'function' ? buildLegalPolicyHtml() : ''
+      },
       help: {
         title: 'Tez-tez so‘raladigan savollar',
         body: `
           <div class="detail-section">
-            <div class="setting-row"><div class="setting-copy"><strong>To‘lov qanday amalga oshiriladi?</strong><small>Buyurtmani qo‘lingizga olganingizda kuryerga naqd pulda to‘laysiz.</small></div></div>
-            <div class="setting-row"><div class="setting-copy"><strong>Yetkazib berish qancha vaqt oladi?</strong><small>Toshkent bo‘ylab 1–3 kun, viloyatlarga 3–7 kun.</small></div></div>
+            <div class="setting-row"><div class="setting-copy"><strong>To‘lov qanday amalga oshiriladi?</strong><small>Buyurtmani qo‘lingizga olib tekshirgach naqd pulda, karta, Click yoki Payme orqali to‘laysiz.</small></div></div>
+            <div class="setting-row"><div class="setting-copy"><strong>Yetkazib berish qancha vaqt oladi?</strong><small>Toshkent bo‘ylab 1–2 kun, viloyatlarga 2–5 ish kuni.</small></div></div>
+            <div class="setting-row"><div class="setting-copy"><strong>Mahsulotni qaytarish yoki almashtirish mumkinmi?</strong><small>Ha! Qabul qilingandan so‘ng 3 kun (72 soat) ichida ishlatilmagan va yorlig‘i saqlangan tovarni almashtirish yoki qaytarish mumkin.</small></div></div>
             <div class="setting-row"><div class="setting-copy"><strong>Buyurtmani bekor qilish mumkinmi?</strong><small>Ha, buyurtmadan keyin 6 soat ichida «Buyurtmalarim» bo‘limidan bekor qilish mumkin.</small></div></div>
             <div class="setting-row"><div class="setting-copy"><strong>Promo-kodni qayerda kiritaman?</strong><small>Buyurtmani rasmiylashtirish oynasida «Promokodlar» bo‘limi mavjud.</small></div></div>
           </div>
@@ -1044,12 +1095,14 @@ function renderCustomer(){
       let tempProfLoc = customerProfile?.saved_latitude ? { latitude: customerProfile.saved_latitude, longitude: customerProfile.saved_longitude } : null;
       const cpLocBtn = document.getElementById('custProfLocBtn');
       if(cpLocBtn) cpLocBtn.onclick = ()=> requestLiveLocation({
-        loadingText: 'Lokatsiya olinmoqda...',
+        loadingText: 'Lokatsiya va manzil aniqlanmoqda...',
         onSuccess: (coords) => {
           tempProfLoc = { latitude: String(Number(coords.latitude).toFixed(6)), longitude: String(Number(coords.longitude).toFixed(6)) };
+          const addrEl = document.getElementById('custProfAddr');
+          if(addrEl && coords.address) addrEl.value = coords.address;
           const st = document.getElementById('custProfLocState');
-          if(st) st.textContent = `✓ Lokatsiya aniqlandi (${tempProfLoc.latitude}, ${tempProfLoc.longitude})`;
-          showToast('Lokatsiya olindi ✓');
+          if(st) st.textContent = `✓ Manzil aniqlandi: ${coords.address || (tempProfLoc.latitude + ', ' + tempProfLoc.longitude)}`;
+          showToast('Lokatsiya va manzil joylashtirildi ✓');
         },
         onError: () => showToast('Lokatsiya ruxsatini yoqing'),
       });
@@ -1094,9 +1147,11 @@ function renderCustomer(){
             </button>
           </div>
           <div class="uz-prof-row">
-            <button type="button" class="uz-prof-avatar" data-profile-target="edit_profile" style="border:0;cursor:pointer;" aria-label="Profilni tahrirlash">
-              ${escapeHtml(profileName.charAt(0).toUpperCase())}
-              <span class="uz-prof-avatar-edit">To‘g‘rilash</span>
+            <button type="button" class="uz-prof-avatar-btn" id="uploadCustomerAvatarBtn" aria-label="Profil rasmini qo‘yish">
+              <div class="uz-prof-avatar" style="overflow:hidden;">
+                ${customerProfile?.avatar_url ? `<img src="${escapeHtml(customerProfile.avatar_url)}" alt="">` : escapeHtml(profileName.charAt(0).toUpperCase())}
+              </div>
+              <span class="uz-avatar-cam">📷</span>
             </button>
             <div>
               <div class="uz-prof-name">${escapeHtml(profileName)}</div>
@@ -1161,9 +1216,13 @@ function renderCustomer(){
       };
     });
 
+    const upCustAv = document.getElementById('uploadCustomerAvatarBtn');
+    if (upCustAv) upCustAv.onclick = () => triggerProfileAvatarUpload(() => renderCustomer());
+
     document.querySelectorAll('[data-profile-target]').forEach(button => {
       button.onclick = () => {
         const target = button.dataset.profileTarget;
+        if (target === 'chats') { openBuyerChatsModal(); return; }
         if (target === 'orders') { openOrdersPage(); return; }
         if (target === 'favorites') { marketTab = 'favorites'; renderCustomer(); updateMarketNav(); return; }
         if (target === 'share') {
@@ -1233,9 +1292,15 @@ function renderCustomer(){
     });
   }
 
-  const query = searchQuery.trim().toLocaleLowerCase();
+  const query = searchQuery.trim();
+  let usedFuzzyFallback = false;
   if(query){
-    list = list.filter(p=>`${p.name} ${p.description||''}`.toLocaleLowerCase().includes(query));
+    const scored = list
+      .map(p => ({ p, score: typeof fuzzyMatchProduct === 'function' ? fuzzyMatchProduct(p, query) : (`${p.name} ${p.description||''}`.toLowerCase().includes(query.toLowerCase()) ? 100 : 0) }))
+      .filter(x => x.score > 0)
+      .sort((a, b) => b.score - a.score);
+    usedFuzzyFallback = scored.length > 0 && scored[0].score < 92;
+    list = scored.map(x => x.p);
   }
 
   if(filterSort==='cheap'){
@@ -1251,7 +1316,7 @@ function renderCustomer(){
     const msg = marketTab==='favorites' ? 'Saralangan mahsulotlar hozircha bo‘sh' : 'Bu bo‘limda mos mahsulot topilmadi';
     cardsHtml = `<div class="empty-state" style="grid-column:1/-1"><div class="big">🛍️</div>${msg}</div>`;
   } else {
-    cardsHtml = list.map(p=>{
+    cardsHtml = (usedFuzzyFallback ? `<div class="uz-fuzzy-hint" style="grid-column:1/-1;">🔍 «${escapeHtml(query)}» so‘rovi bo‘yicha o‘xshash mahsulotlar topildi</div>` : '') + list.map(p=>{
       const stock = totalStock(p);
       const minVar = p.variants.length ? p.variants.reduce((best,v)=>v.price < best.price ? v : best, p.variants[0]) : null;
       const minP = minVar ? minVar.price : 0;
@@ -1259,11 +1324,16 @@ function renderCustomer(){
       const discPct = oldP ? Math.round((1 - minP / oldP) * 100) : 0;
       const thumb = p.image_url ? `<img src="${p.image_url}" alt="" loading="lazy">` : p.emoji;
       const fav = favorites.has(p.id);
+      const flags = typeof getSmartProductFlags === 'function'
+        ? getSmartProductFlags(p, products)
+        : { isOriginal: Boolean(p.is_original), isNew: false, isCheapest: false, isArzonlashdi: Boolean(oldP) };
       const badgeHtml = stock <= 0
         ? `<div class="tag out">Tugagan</div>`
         : stock <= 5
           ? `<div class="tag sale">Kam qoldi</div>`
-          : `<div class="tag"><span class="chk">✓</span>ORIGINAL</div>`;
+          : flags.isOriginal
+            ? `<div class="tag"><span class="chk">✓</span>ORIGINAL</div>`
+            : '';
       return `
       <div class="card" data-open="${p.id}">
         <div class="thumb">
@@ -1276,9 +1346,9 @@ function renderCustomer(){
             <div class="from ${stock>0?'':'soldout'}">${stock>0 ? money(minP) : "Mavjud emas"}</div>
             ${discPct > 0 && stock > 0 ? `<span class="uz-disc-pct">↓${discPct}%</span>` : ''}
           </div>
-          ${oldP && stock > 0 ? `<div class="uz-old-row"><span class="old-price">${money(oldP).replace(" so'm","")}</span><span class="uz-arzon">Arzonlashdi</span></div>` : ''}
+          ${(oldP || flags.isCheapest) && stock > 0 ? `<div class="uz-old-row">${oldP ? `<span class="old-price">${money(oldP).replace(/ so['‘]m/,'')}</span>` : ''}<span class="uz-arzon">#Arzonlashdi</span></div>` : ''}
           <div class="name">${escapeHtml(p.name)}</div>
-          <div class="rating">${p.rating_count ? `<span class="star">★</span><b>${p.rating.toFixed(1)}</b><span>(${p.rating_count})</span>` : `<span class="new-spark">✦ YANGILIK</span>`}</div>
+          <div class="rating">${p.rating_count ? `<span class="star">★</span><b>${p.rating.toFixed(1)}</b><span>(${p.rating_count})</span>` : (flags.isNew ? `<span class="new-spark">✦ YANGILIK</span>` : `<span style="color:var(--muted);font-size:11px;">${escapeHtml(p.seller_info?.name || storeSettings.store_name || 'Saroy Savdo')}</span>`)}</div>
           <div class="card-foot">
             <button type="button" class="card-cta-pill" ${stock<=0?'disabled':''}>
               ${stock > 0 ? '🛍️ Savatga' : 'Tugagan'}
@@ -1528,14 +1598,24 @@ function renderCartBar(){
 }
 
 /* =============== MAHSULOT SHEETI (UZUM DESIGN) =============== */
-function openProduct(id){
+let productModalStack = [];
+
+function openProduct(id, opts = {}){
+  if (opts.resetStack) {
+    productModalStack = [];
+  } else if (opts.pushStack && currentProduct && currentProduct.id && currentProduct.id !== id) {
+    productModalStack.push(currentProduct.id);
+  }
   currentProduct = products.find(p=>p.id===id);
   if(!currentProduct) return;
+  if (typeof stopChatPolling === 'function') stopChatPolling();
   if(INIT_DATA) trackEvent('view', id);
   const firstAvail = currentProduct.variants.find(v=>v.stock_qty > 0) || currentProduct.variants[0] || null;
   let selectedLabel = firstAvail ? firstAvail.label : null;
   let selectedColor = firstAvail && firstAvail.color ? firstAvail.color : null;
   let qty = 1, currentImgIdx = 0, showSizeGuide = false, showReviewComposer = false;
+  let reviewDraftText = '';
+  let selectedRating = 0;
   const hasColors = currentProduct.variants.some(v=>v.color);
   const labels = [...new Set(currentProduct.variants.map(v=>v.label))]
       .sort((a,b)=> SIZE_ORDER.indexOf(a)-SIZE_ORDER.indexOf(b) || a.localeCompare(b));
@@ -1564,10 +1644,29 @@ function openProduct(id){
     const fav = favorites.has(currentProduct.id);
     const reviews = currentProduct.reviews || [];
     const sizeGuide = currentProduct.size_guide;
-    const relatedProducts = products.filter(p=>p.category===currentProduct.category && p.id!==currentProduct.id).slice(0, 6);
-    const skuCode = 'mh' + String(currentProduct.id || '').replace(/-/g, '').slice(0, 7);
-    const sellerTitle = storeSettings.store_name || 'Mahliyo';
-    const tgHandle = (storeSettings.telegram_username || '@Tez_ShopBot').replace(/^@/, '');
+    const relatedProducts = typeof getSmartRecommendations === 'function'
+      ? getSmartRecommendations(currentProduct, products)
+      : products.filter(p=>p.category===currentProduct.category && p.id!==currentProduct.id).slice(0, 6);
+    const skuCode = 'sr' + String(currentProduct.id || '').replace(/-/g, '').slice(0, 7);
+    const sellerInfo = currentProduct.seller_info || null;
+    const sellerIdForActions = sellerInfo?.id || currentProduct.seller_id || 'store';
+    const sellerTitle = sellerInfo?.name || storeSettings.store_name || 'Saroy Savdo';
+    const sellerAvatar = sellerInfo?.avatar_url || null;
+    const flags = typeof getSmartProductFlags === 'function'
+      ? getSmartProductFlags(currentProduct, products)
+      : { isOriginal: Boolean(currentProduct.is_original), isNew: false, isCheapest: false, isArzonlashdi: Boolean(oldP) };
+    const catSchema = typeof getClientCategorySchema === 'function'
+      ? getClientCategorySchema(currentProduct.category)
+      : { variantLabelTitle: currentProduct.category==='kiyim' ? 'O‘lcham' : 'Hajm', fields: [] };
+    const attrObj = currentProduct.attributes || {};
+    const specRows = [];
+    for (const f of (catSchema.fields || [])) {
+      if (attrObj[f.key]) specRows.push({ label: f.label, value: attrObj[f.key] });
+    }
+    for (const [k, v] of Object.entries(attrObj)) {
+      if (v && !(catSchema.fields || []).some(f => f.key === k)) specRows.push({ label: k, value: v });
+    }
+    const canReview = Boolean(currentProduct.can_review);
 
     sheetEl.innerHTML = `
       <div class="uz-pd-hero">
@@ -1591,23 +1690,24 @@ function openProduct(id){
             <span class="uz-pd-price-big">${variant ? money(price) : priceRange(currentProduct)}</span>
             ${discPct > 0 ? `<span class="uz-pd-disc-big">↓${discPct}%</span>` : ''}
           </div>
-          ${oldP ? `<div style="margin-top:3px;"><span class="uz-pd-old-big">${money(oldP).replace(" so'm","")}</span><span class="uz-pd-arzon-big">Arzonlashdi</span></div>` : ''}
+          ${(oldP || flags.isCheapest) ? `<div style="margin-top:3px;">${oldP ? `<span class="uz-pd-old-big">${money(oldP).replace(/ so['‘]m/,'')}</span>` : ''}<span class="uz-pd-arzon-big">#Arzonlashdi</span></div>` : ''}
           <div style="margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="status-pill ${stock > 3 ? 'status-yetkazildi' : stock > 0 ? 'status-tayyor' : 'status-bekor'}">${stock > 3 ? `${stock} dona mavjud` : stock > 0 ? `Faqat ${stock} dona qoldi` : 'Tugagan'}</span>
-            <span class="status-pill status-yangi">💵 Olganda naqd to‘lov</span>
+            <span class="status-pill status-yangi">💵 Olganda naqd / karta</span>
           </div>
         </section>
 
         <section class="uz-pd-card">
-          <div class="uz-badges-row">
-            <span class="uz-orig-chip"><span class="gdot">✓</span> ORIGINAL</span>
-            <span class="uz-orig-chip" style="color:var(--muted);font-weight:600;">🛡 Sifat kafolati</span>
-          </div>
+          ${(flags.isOriginal || flags.isNew) ? `
+            <div class="uz-badges-row">
+              ${flags.isOriginal ? `<span class="uz-orig-chip"><span class="gdot">✓</span> ORIGINAL</span>` : ''}
+              ${flags.isNew ? `<span class="uz-orig-chip" style="color:var(--uzum);font-weight:700;">✦ YANGILIK</span>` : ''}
+            </div>` : ''}
           <h2 class="uz-pd-title">${escapeHtml(currentProduct.name)}</h2>
           <div class="uz-pd-rating-bar" id="jumpToReviews">
             <strong>${currentProduct.rating_count ? currentProduct.rating.toFixed(1) : '5.0'}</strong>
             <span class="stars">★★★★★</span>
-            <span style="color:var(--muted);flex:1;">${currentProduct.rating_count ? `${currentProduct.rating_count} ta baho · ${reviews.length} sharh` : 'Yangi mahsulot'}</span>
+            <span style="color:var(--muted);flex:1;">${currentProduct.rating_count ? `${currentProduct.rating_count} ta baho · ${reviews.length} sharh` : (flags.isNew ? 'Yangi mahsulot' : `${reviews.length} ta sharh`)}</span>
             <span style="color:var(--muted);">›</span>
           </div>
           <div class="uz-pd-social">
@@ -1627,7 +1727,7 @@ function openProduct(id){
                 </button>`;
               }).join('')}
             </div>` : ''}
-          <div class="uz-var-title">${currentProduct.category==='kiyim' ? "O'lcham" : "Hajm"}: <span>${escapeHtml(selectedLabel || 'Tanlang')}</span></div>
+          <div class="uz-var-title">${escapeHtml(catSchema.variantLabelTitle)}: <span>${escapeHtml(selectedLabel || 'Tanlang')}</span></div>
           <div class="uz-size-row" id="labelOpts">
             ${labels.map(l=>{
               const avail = currentProduct.variants.some(v=>v.label===l && v.stock_qty>0 && (!hasColors || (!selectedColor || v.color===selectedColor)));
@@ -1655,9 +1755,15 @@ function openProduct(id){
             <span class="uz-spec-k">Turkum</span>
             <span class="uz-spec-v">${escapeHtml(categoryLabel(currentProduct.category))}</span>
           </div>
+          ${specRows.map(sr => `
+            <div class="uz-spec-row">
+              <span class="uz-spec-k">${escapeHtml(sr.label)}</span>
+              <span class="uz-spec-v">${escapeHtml(sr.value)}</span>
+            </div>
+          `).join('')}
           <div class="uz-spec-row">
             <span class="uz-spec-k">To‘lov usuli</span>
-            <span class="uz-spec-v">Olganda naqd pulda</span>
+            <span class="uz-spec-v">Olganda naqd / karta / Click / Payme</span>
           </div>
           <div class="uz-spec-row">
             <span class="uz-spec-k">Yetkazib berish</span>
@@ -1665,7 +1771,7 @@ function openProduct(id){
           </div>
 
           <div class="uz-sec-h" style="margin-top:16px;">Tovar haqida</div>
-          <div style="font-size:13.5px;color:var(--ink-2);line-height:1.55;">${escapeHtml(currentProduct.description || 'Yuqori sifatli original mahsulot. Buyurtmani qo‘lingizga olganda tekshirib naqd to‘laysiz.')}</div>
+          <div style="font-size:13.5px;color:var(--ink-2);line-height:1.55;">${escapeHtml(currentProduct.description || 'Yuqori sifatli mahsulot. Buyurtmani qo‘lingizga olganda tekshirib to‘laysiz.')}</div>
           ${sizeGuide ? `
             <button type="button" class="uz-gray-btn" id="toggleSizeGuideBtn" style="margin-top:12px;">📏 O‘lcham jadvali ${showSizeGuide ? '▲' : '▼'}</button>
             ${showSizeGuide ? `<div style="margin-top:10px;">${renderSizeGuide(sizeGuide)}</div>` : ''}
@@ -1674,8 +1780,8 @@ function openProduct(id){
 
         <section class="uz-pd-card" id="pdReviewsSection">
           <div class="uz-sec-h">
-            <span>${reviews.length ? `${reviews.length} ta sharh` : 'Sharhlar'}</span>
-            <button type="button" class="market-more" id="toggleReviewComposer">${showReviewComposer ? 'Yopish' : '+ Sharh yozish'}</button>
+            <span>${reviews.length ? `${reviews.length} ta izoh` : 'Izohlar'}</span>
+            ${canReview ? `<button type="button" class="market-more" id="toggleReviewComposer">${showReviewComposer ? 'Yopish' : '+ Izoh yozish'}</button>` : ''}
           </div>
           ${reviews.length ? `
             <div class="uz-rev-strip">
@@ -1688,40 +1794,50 @@ function openProduct(id){
                   <div style="color:#FFB54C;font-size:13px;">★★★★★</div>
                   <div class="uz-rev-txt">${escapeHtml(r.text)}</div>
                 </div>`).join('')}
-            </div>` : `<div style="font-size:13px;color:var(--muted);">Hali sharhlar yo‘q. Birinchi bo‘lib fikr qoldiring!</div>`}
-          ${showReviewComposer ? `
+            </div>` : `<div style="font-size:13px;color:var(--muted);">Hali izohlar yo‘q.</div>`}
+          ${canReview ? (showReviewComposer ? `
             <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line);">
               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                <div class="rating-picker" id="ratingPicker">${[1,2,3,4,5].map(star=>`<button type="button" data-rating="${star}" aria-label="${star} yulduz">★</button>`).join('')}</div>
+                <div class="rating-picker" id="ratingPicker">${[1,2,3,4,5].map(star=>`<button type="button" class="${star<=selectedRating?'selected':''}" data-rating="${star}" aria-label="${star} yulduz">★</button>`).join('')}</div>
                 <button type="button" class="market-more" id="sendRating">Baholash</button>
               </div>
-              <textarea id="reviewText" maxlength="2000" placeholder="Mahsulot sifati haqida fikringizni yozing..."></textarea>
-              <button class="btn-secondary" id="submitReview">✍️ Sharhni yuborish</button>
-            </div>` : ''}
+              <textarea id="reviewText" maxlength="2000" placeholder="Mahsulot sifati haqida fikringizni yozing...">${escapeHtml(reviewDraftText)}</textarea>
+              <button class="btn-secondary" id="submitReview">✍️ Izohni yuborish</button>
+            </div>` : '') : `
+            <div class="uz-review-lock">
+              <span>🔒</span>
+              <span>Izoh faqat ushbu mahsulotni xarid qilib, qabul qilib olgan xaridorlar tomonidan yoziladi.</span>
+            </div>`}
         </section>
 
         <section class="uz-pd-card">
-          <div class="uz-sec-h">Sotuvchi</div>
-          <div class="uz-seller-row">
-            <div class="uz-seller-badge">${escapeHtml(sellerTitle.slice(0,2).toUpperCase())}</div>
-            <div>
+          <div class="uz-sec-h"><span>Sotuvchi</span><button type="button" class="market-more" id="openSellerPageLink">Do‘konga o‘tish ›</button></div>
+          <div class="uz-seller-row" id="openSellerCard" style="cursor:pointer;">
+            <div class="uz-seller-badge" style="overflow:hidden;">${sellerAvatar ? `<img src="${escapeHtml(sellerAvatar)}" alt="">` : escapeHtml(sellerTitle.slice(0,2).toUpperCase())}</div>
+            <div style="flex:1;min-width:0;">
               <div style="font-size:15px;font-weight:800;color:var(--ink);">${escapeHtml(sellerTitle)}</div>
-              <div style="font-size:12.5px;color:var(--muted);"><span style="color:#FFB54C;">★</span> 4.9 · Ishonchli do‘kon</div>
+              <div style="font-size:12.5px;color:var(--muted);"><span style="color:#FFB54C;">★</span> 4.9 · ${sellerInfo?.products_count ? `${sellerInfo.products_count} ta mahsulot` : 'Ishonchli do‘kon'}</div>
             </div>
+            <span style="color:var(--muted);font-size:18px;">›</span>
           </div>
-          <a class="uz-gray-btn" href="https://t.me/${encodeURIComponent(tgHandle)}" target="_blank" rel="noopener">Sotuvchidan so‘rash</a>
+          <button type="button" class="uz-gray-btn" id="askSellerBtn">💬 Sotuvchidan so‘rash</button>
         </section>
 
         ${relatedProducts.length ? `
           <section class="uz-pd-card">
-            <div class="uz-sec-h">O‘xshash mahsulotlar</div>
+            <div class="uz-sec-h">Tavsiya etiladigan mahsulotlar</div>
             <div class="grid">
               ${relatedProducts.map(rp=>{
                 const rMin = rp.variants.length ? Math.min(...rp.variants.map(v=>v.price)) : 0;
+                const rFlags = typeof getSmartProductFlags === 'function' ? getSmartProductFlags(rp, products) : {};
                 return `<div class="card" data-related="${rp.id}" style="border:1px solid var(--line);">
-                  <div class="thumb">${rp.image_url ? `<img src="${rp.image_url}" alt="" loading="lazy">` : rp.emoji}</div>
+                  <div class="thumb">
+                    ${rp.image_url ? `<img src="${rp.image_url}" alt="" loading="lazy">` : rp.emoji}
+                    ${rFlags.isOriginal ? `<span class="orig-badge-card">✓ ORIGINAL</span>` : ''}
+                  </div>
                   <div class="info">
                     <div class="from">${money(rMin)}</div>
+                    ${rFlags.isArzonlashdi ? `<div class="arzon-tag">#Arzonlashdi</div>` : ''}
                     <div class="name">${escapeHtml(rp.name)}</div>
                   </div>
                 </div>`;
@@ -1732,7 +1848,7 @@ function openProduct(id){
 
       <div class="uz-pd-sticky">
         <div class="uz-trust-strip">
-          <span>🛡 Xariddan ko‘nglingiz to‘q bo‘lsin · Naqd to‘lov</span>
+          <span>🛡 Xariddan ko‘nglingiz to‘q bo‘lsin · Olganda to‘lov</span>
           <span>›</span>
         </div>
         <div class="uz-pd-cta-wrap">
@@ -1744,7 +1860,15 @@ function openProduct(id){
       </div>
     `;
 
-    const closeSheetBtn = document.getElementById('closeSheet'); if(closeSheetBtn) closeSheetBtn.onclick = closeSheet;
+    const closeSheetBtn = document.getElementById('closeSheet');
+    if(closeSheetBtn) closeSheetBtn.onclick = () => {
+      if (productModalStack.length > 0) {
+        const prevId = productModalStack.pop();
+        openProduct(prevId, { pushStack: false });
+        return;
+      }
+      closeSheet();
+    };
     const shareBtn = document.getElementById('detailShare');
     if(shareBtn) shareBtn.onclick = ()=>{
       const shareUrl = `${window.location.origin}/?product=${currentProduct.id}`;
@@ -1761,30 +1885,16 @@ function openProduct(id){
     if(toggleSg) toggleSg.onclick = ()=>{ showSizeGuide = !showSizeGuide; draw(); };
     const toggleRc = document.getElementById('toggleReviewComposer');
     if(toggleRc) toggleRc.onclick = ()=>{ showReviewComposer = !showReviewComposer; draw(); };
+    const revInput = document.getElementById('reviewText');
+    if(revInput) revInput.oninput = ()=>{ reviewDraftText = revInput.value; };
 
-    try{
-      if('WebSocket' in window){
-        const existing = productSockets[currentProduct.id];
-        if(!existing || existing.readyState === WebSocket.CLOSED){
-          const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-          const wsUrl = `${protocol}://${location.host}/api/products/ws/products/${currentProduct.id}`;
-          const ws = new WebSocket(wsUrl);
-          productSockets[currentProduct.id] = ws;
-          ws.onmessage = async (ev)=>{
-            try{
-              const msg = JSON.parse(ev.data);
-              if(msg && (msg.type === 'rating' || msg.type === 'review')){
-                const fresh = await api(`/api/products/${currentProduct.id}`);
-                currentProduct = Object.assign(currentProduct || {}, fresh);
-                draw();
-              }
-            }catch(e){}
-          };
-          ws.onclose = ()=>{ delete productSockets[currentProduct.id]; };
-          ws.onerror = ()=>{};
-        }
-      }
-    }catch(e){}
+    const openSellerAction = () => openSellerStorefront(sellerIdForActions);
+    const sellerCardEl = document.getElementById('openSellerCard');
+    if(sellerCardEl) sellerCardEl.onclick = openSellerAction;
+    const sellerLinkEl = document.getElementById('openSellerPageLink');
+    if(sellerLinkEl) sellerLinkEl.onclick = openSellerAction;
+    const askSellerBtn = document.getElementById('askSellerBtn');
+    if(askSellerBtn) askSellerBtn.onclick = () => openSellerChat(sellerIdForActions, currentProduct.id);
 
     const detailFavEl = document.getElementById('detailFav');
     if(detailFavEl) detailFavEl.onclick = async ()=>{
@@ -1800,11 +1910,24 @@ function openProduct(id){
         renderFavCount(); draw();
       }catch(e){ showToast(e.message); }
     };
-    document.querySelectorAll('[data-related]').forEach(el=>{ el.onclick = async ()=>{ const rid = el.dataset.related; try{ const prod = await api(`/api/products/${rid}`); const idx = products.findIndex(p=>p.id===prod.id); if(idx===-1) products.push(prod); else products[idx] = prod; openProduct(prod.id); }catch(e){ const local = products.find(p=>p.id===rid); if(local) openProduct(local.id); } }; });
+    document.querySelectorAll('[data-related]').forEach(el=>{
+      el.onclick = async ()=>{
+        const rid = el.dataset.related;
+        if(!rid || rid === currentProduct.id) return;
+        try{
+          const prod = await api(`/api/products/${rid}`);
+          const idx = products.findIndex(p=>p.id===prod.id);
+          if(idx===-1) products.push(prod); else products[idx] = prod;
+          openProduct(prod.id, { pushStack: true });
+        }catch(e){
+          const local = products.find(p=>p.id===rid);
+          if(local) openProduct(local.id, { pushStack: true });
+        }
+      };
+    });
     document.querySelectorAll('[data-img]').forEach(el=>{ el.onclick = ()=>{ currentImgIdx=+el.dataset.img; draw(); }; });
     const mainImg = document.getElementById('mainImg');
     if(mainImg) mainImg.onclick = ()=> openImageViewer(currentImgIdx);
-    let selectedRating = 0;
     document.querySelectorAll('[data-rating]').forEach(button=>{
       button.onclick = ()=>{
         selectedRating = Number(button.dataset.rating);
@@ -1824,19 +1947,24 @@ function openProduct(id){
     };
     const submitReview = document.getElementById('submitReview');
     if(submitReview) submitReview.onclick = async ()=>{
-      const text = document.getElementById('reviewText').value.trim();
-      if(!text){ showToast('Fikr yozing'); return; }
+      const text = (document.getElementById('reviewText')?.value || reviewDraftText || '').trim();
+      if(!text){ showToast('Izoh matnini yozing'); return; }
+      submitReview.disabled = true;
       try{
         if(selectedRating > 0){
           try{ await api(`/api/products/${currentProduct.id}/rating`, {method:'POST', body: JSON.stringify({stars: selectedRating})}); }catch(e){}
           selectedRating = 0;
         }
         await api(`/api/products/${currentProduct.id}/reviews`, {method:'POST', body:JSON.stringify({text, author_name: TG_USER?.first_name})});
+        reviewDraftText = '';
         try{ currentProduct = await api(`/api/products/${currentProduct.id}`); }catch(e){}
         currentProduct.reviews = currentProduct.reviews || [];
         showReviewComposer = false;
-        showToast('Sharh qoldirildi ✓'); draw();
-      }catch(e){ showToast(e.message); }
+        showToast('Izohingiz saqlandi ✓'); draw();
+      }catch(e){
+        showToast(e.message);
+        submitReview.disabled = false;
+      }
     };
     document.querySelectorAll('#labelOpts .opt').forEach(el=>{
       el.onclick = ()=>{ if(el.classList.contains('disabled')) return; selectedLabel = el.dataset.l; qty=1; draw(); };
@@ -1883,18 +2011,41 @@ function openProduct(id){
         if(INIT_DATA) trackEvent('add_to_cart', currentProduct.id);
         renderCartBar();
         closeSheet();
-        showToast("Savatga qo'shildi ✓");
+        showToast("Savatga qo‘shildi ✓");
       };
     }
   }
   draw();
+  const sheetRoot = document.getElementById('sheet');
+  if (sheetRoot) sheetRoot.scrollTop = 0;
   document.getElementById('overlay').classList.add('show');
-  pushNav();
+  if (!opts.pushStack) pushNav();
   updateBackButtons();
+
+  // Fetch full fresh product detail (can_review, reviews, seller_info, attributes) once on open
+  api(`/api/products/${id}`).then(fresh => {
+    if (!currentProduct || currentProduct.id !== id) return;
+    currentProduct = Object.assign(currentProduct, fresh);
+    const idx = products.findIndex(p => p.id === id);
+    if (idx >= 0) products[idx] = currentProduct;
+    const revEl = document.getElementById('reviewText');
+    if (!showReviewComposer && (!revEl || document.activeElement !== revEl) && !reviewDraftText) {
+      draw();
+    }
+  }).catch(()=>{});
+
   if(detailRefreshInterval) clearInterval(detailRefreshInterval);
   detailRefreshInterval = setInterval(async ()=>{
-    try{ const fresh = await api(`/api/products/${currentProduct.id}`); currentProduct = Object.assign(currentProduct || {}, fresh); draw(); }catch(e){}
-  }, 8000);
+    // NEVER wipe user's review composer or active input!
+    const revEl = document.getElementById('reviewText');
+    if (showReviewComposer || reviewDraftText || (revEl && document.activeElement === revEl)) return;
+    if (!currentProduct || currentProduct.id !== id) { clearInterval(detailRefreshInterval); return; }
+    try{
+      const fresh = await api(`/api/products/${currentProduct.id}`);
+      currentProduct = Object.assign(currentProduct || {}, fresh);
+      if (!showReviewComposer && !reviewDraftText) draw();
+    }catch(e){}
+  }, 15000);
 }
 
 function renderSizeGuide(sizeGuide){
@@ -2006,10 +2157,12 @@ function drawCart(){
   if(toCheckout) toCheckout.onclick = openCheckout;
 }
 
-/* =============== CHECKOUT (UZUM DESIGN — CASH ONLY) =============== */
+let selectedPaymentMethod = 'naqd';
+/* =============== CHECKOUT (UZUM DESIGN) =============== */
 function openCheckout(){
   appliedPromo = null;
   deliveryLocation = null;
+  selectedPaymentMethod = 'naqd';
   let deliveryMethod = 'courier';
   const savedName = customerProfile?.first_name || TG_USER?.first_name || '';
   const savedPhone = customerProfile?.phone || '+998 ';
@@ -2058,18 +2211,17 @@ function openCheckout(){
 
       <section class="uz-pd-card">
         <div class="uz-sec-h">To‘lov turi</div>
-        <div class="uz-co-pay-selected">
-          <div class="uz-co-pay-head">
-            <div class="uz-wallet-ico">💵</div>
-            <div>
-              <div style="font-size:15px;font-weight:800;color:var(--ink);">Buyurtmani olganda</div>
-              <div style="font-size:12.5px;color:var(--muted);">Yetkazib berishda — naqd pulda</div>
+        <div id="payOptionsWrap">
+          ${Object.entries(PAYMENT_METHOD_META).map(([code, meta]) => `
+            <div class="uz-pay-option ${selectedPaymentMethod === code ? 'selected' : ''}" data-pay-method="${code}">
+              <span class="uz-pay-radio"></span>
+              <span style="font-size:22px;">${meta.icon}</span>
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:14.5px;font-weight:800;color:var(--ink);">${meta.label}</div>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">${meta.desc}</div>
+              </div>
             </div>
-          </div>
-          <div class="uz-co-info-box">
-            <span>ℹ</span>
-            <span>Buyurtmani qo‘lingizga olganda tekshirib naqd pulda to‘laysiz.</span>
-          </div>
+          `).join('')}
         </div>
       </section>
 
@@ -2089,6 +2241,9 @@ function openCheckout(){
         <div class="uz-co-summary-row"><span>Yetkazib berish</span><span style="color:var(--uzum-green);font-weight:700;">Bepul</span></div>
         <div class="total-row"><span>Jami</span><span>${money(total)}</span></div>
         <div style="font-size:11.5px;color:var(--muted);margin-top:4px;">Barcha chegirmalar va promo-kodlar inobatga olingan.</div>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:8px;padding-top:8px;border-top:1px solid var(--line);">
+          Buyurtma berish orqali <button type="button" id="coOpenLegal" style="border:0;background:none;padding:0;color:var(--uzum);font-weight:700;text-decoration:underline;cursor:pointer;font-size:11.5px;">ommaviy oferta va 3 kunlik qaytarish shartlari</button>ga rozilik bildirasiz.
+        </div>
       </section>
     </div>
 
@@ -2121,23 +2276,33 @@ function openCheckout(){
       }
     };
   });
+  document.querySelectorAll('[data-pay-method]').forEach(el=>{
+    el.onclick = ()=>{
+      selectedPaymentMethod = el.dataset.payMethod || 'naqd';
+      document.querySelectorAll('[data-pay-method]').forEach(o=>o.classList.toggle('selected', o===el));
+    };
+  });
   document.getElementById('custPhone').oninput = formatPhoneInput;
   document.getElementById('getDeliveryLocation').onclick = ()=>{
-    document.getElementById('deliveryLocationState').textContent='Lokatsiya olinmoqda...';
+    document.getElementById('deliveryLocationState').textContent='Lokatsiya va manzil aniqlanmoqda...';
     requestLiveLocation({
-      loadingText: 'Lokatsiya olinmoqda...',
-      successText: '✓ Lokatsiya saqlandi',
+      loadingText: 'Lokatsiya va manzil aniqlanmoqda...',
+      successText: '✓ Lokatsiya va manzil joylashtirildi',
       onSuccess: (coords) => {
         deliveryLocation = { latitude: coords.latitude, longitude: coords.longitude };
-        document.getElementById('deliveryLocationState').textContent = '✓ Lokatsiya saqlandi';
-        showToast('Lokatsiya aniqlandi ✓');
+        const addrEl = document.getElementById('custAddress');
+        if (addrEl && coords.address) addrEl.value = coords.address;
+        document.getElementById('deliveryLocationState').textContent = `✓ Manzil aniqlandi: ${coords.address || (coords.latitude.toFixed(5) + ', ' + coords.longitude.toFixed(5))}`;
+        showToast('Lokatsiya va manzil joylashtirildi ✓');
       },
       onError: () => {
-        document.getElementById('deliveryLocationState').textContent = 'Ruxsat berilmadi. Lokatsiyani qayta oling.';
+        document.getElementById('deliveryLocationState').textContent = 'Ruxsat berilmadi. Lokatsiyani qayta oling yoki manzilni qo‘lda yozing.';
         showToast('Lokatsiya uchun ruxsat bering');
       }
     });
   };
+  const coLegalBtn = document.getElementById('coOpenLegal');
+  if (coLegalBtn) coLegalBtn.onclick = () => openLegalPolicyModal();
   document.getElementById('applyPromo').onclick = applyPromoCode;
   document.getElementById('confirmOrder').onclick = confirmOrder;
 }
@@ -2205,6 +2370,7 @@ async function confirmOrder(){
     const payload = {
       customer_name: name, customer_phone: normalizedPhone, customer_address: address,
       delivery_date: date, note,
+      payment_method: selectedPaymentMethod || 'naqd',
       items: cart.map(i=>({variant_id: i.variant_id, qty: i.qty}))
     };
     if(deliveryLocation){
@@ -2232,12 +2398,12 @@ async function confirmOrder(){
       <div class="success-wrap">
         <div class="check">✓</div>
         <h2>Buyurtma qabul qilindi!</h2>
-        <p>Tez orada operatorimiz siz bilan bog'lanadi. To'lov buyurtmani olganda naqd pulda.</p>
+        <p>Tez orada operatorimiz siz bilan bog‘lanadi. Tanlangan to‘lov turi: ${escapeHtml(paymentMethodLabel(order.payment_method))}.</p>
         <div class="success-box">
           <div><b>Buyurtma raqami:</b> #${order.id.slice(0,8)}</div>
           <div><b>Yetkazib berish sanasi:</b> ${order.delivery_date}</div>
           ${order.discount_amount?`<div><b>Chegirma:</b> -${money(order.discount_amount)}</div>`:''}
-          <div><b>To'lov usuli:</b> 💵 Naqd (olganda)</div>
+          <div><b>To‘lov turi:</b> ${escapeHtml(paymentMethodLabel(order.payment_method))}</div>
           <div><b>Summa:</b> ${money(order.total)}</div>
           <div><b>Manzil:</b> ${escapeHtml(order.customer_address)}</div>
         </div>
@@ -2280,9 +2446,11 @@ function renderSeller(){
     dashboard: 'Boshqaruv markazi',
     mahsulot: 'Mahsulotlar',
     buyurtma: 'Buyurtmalar',
+    chatlar: 'Mijozlar chatlari',
     statistika: 'Kunlik statistika',
     tahlil: 'Savdo tahlili',
     mijozlar: 'Mijozlar va Xabarnoma',
+    reklama: 'Reklama almashish',
     promo: 'Promo-kodlar',
     kontent: 'Katalog va Banner',
     sotuvchi: 'Jamoa va Rollar',
@@ -2308,11 +2476,13 @@ function renderSeller(){
   let body = '';
   if(sellerTab==='mahsulot') body = renderSellerProducts();
   if(sellerTab==='buyurtma') body = renderSellerOrders();
+  if(sellerTab==='chatlar') body = '<div class="loading-wrap">Mijozlar chatlari yuklanmoqda...</div>';
   if(sellerTab==='profile') body = '<div class="loading-wrap">Profil yuklanmoqda...</div>';
   if(sellerTab==='dashboard') body = '<div class="loading-wrap" id="adminDashboard">Dashboard yuklanmoqda...</div>';
   if(sellerTab==='statistika') body = '<div class="loading-wrap">Statistika yuklanmoqda...</div>';
   if(sellerTab==='tahlil') body = '<div class="loading-wrap">Tahlil yuklanmoqda...</div>';
   if(sellerTab==='mijozlar') body = '<div class="loading-wrap">Mijozlar yuklanmoqda...</div>';
+  if(sellerTab==='reklama') body = '<div class="loading-wrap">Reklama almashish yuklanmoqda...</div>';
   if(sellerTab==='promo') body = renderPromos();
   if(sellerTab==='sotuvchi') body = renderSellerAdmins();
   if(sellerTab==='kontent') body = renderContentManager();
@@ -2498,6 +2668,8 @@ function renderSeller(){
   if(sellerTab==='statistika') loadStats();
   if(sellerTab==='tahlil') loadAnalytics();
   if(sellerTab==='mijozlar') loadShopUsers();
+  if(sellerTab==='reklama') loadAdExchange();
+  if(sellerTab==='chatlar') loadSellerChatsTab();
   if(sellerTab==='sozlamalar') bindStoreSettings();
 }
 
@@ -3157,6 +3329,15 @@ function loadAdminDashboard(){
         <div class="seller-kpi"><div class="label">Ko‘rishlar</div><div class="value">${analytics ? analytics.total_views : '—'}</div><div class="sub">Konversiya: ${analytics ? analytics.conversion_rate : 0}%</div></div>
         <div class="seller-kpi"><div class="label">Faol jamoa</div><div class="value">${activeRoles} / ${adminsList.length}</div><div class="sub">Admin, sotuvchi, kuryer</div></div>
       </div>
+      <div class="studio-card" style="background:linear-gradient(135deg, rgba(112,0,255,0.08), rgba(230,0,122,0.08));border:1.5px solid rgba(112,0,255,0.2);">
+        <div class="studio-card-head" style="margin-bottom:0;">
+          <div>
+            <div class="studio-card-title">🔁 Hamkor sotuvchilar reklama almashishi</div>
+            <div class="studio-card-sub">Har bir sotuvchi uchun reklama yarating va rozilar yoki barchasi o‘rtasida almashing</div>
+          </div>
+          <button type="button" class="ad-create-btn" id="dashGoAds">Ochish →</button>
+        </div>
+      </div>
       <div class="studio-card">
         <div class="studio-card-head">
           <div><div class="studio-card-title">So‘nggi buyurtmalar</div><div class="studio-card-sub">Oxirgi 5 ta kelgan buyurtma</div></div>
@@ -3188,6 +3369,8 @@ function loadAdminDashboard(){
     `;
     const goOrders = document.getElementById('dashGoOrders');
     if(goOrders) goOrders.onclick = ()=>{ sellerTab='buyurtma'; refreshOrders().then(renderSeller); };
+    const goAds = document.getElementById('dashGoAds');
+    if(goAds) goAds.onclick = ()=>{ pushNav(); sellerTab='reklama'; renderSeller(); };
     document.querySelectorAll('[data-toggle-admin]').forEach(ch=>{
       ch.onchange = async ()=>{
         const id = ch.dataset.toggleAdmin;
@@ -3266,7 +3449,12 @@ async function loadSellerProfile(){
     const initial = (profile.full_name || roleLabel).charAt(0).toUpperCase();
     box.innerHTML = `
       <div class="studio-card" style="display:flex;align-items:center;gap:14px;">
-        <div class="team-avatar ${profile.role || 'seller'}" style="width:56px;height:56px;border-radius:18px;font-size:22px;">${escapeHtml(initial)}</div>
+        <button type="button" class="uz-prof-avatar-btn" id="uploadStaffAvatarBtn" aria-label="Rasm yuklash">
+          <div class="team-avatar ${profile.role || 'seller'}" style="width:58px;height:58px;border-radius:18px;font-size:22px;overflow:hidden;">
+            ${profile.avatar_url ? `<img src="${escapeHtml(profile.avatar_url)}" alt="" style="width:100%;height:100%;object-fit:cover;">` : escapeHtml(initial)}
+          </div>
+          <span class="uz-avatar-cam">📷</span>
+        </button>
         <div style="min-width:0;flex:1;">
           <div style="font-size:17px;font-weight:800;color:var(--ink);">${escapeHtml(profile.full_name || 'Mening profilim')}</div>
           <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">ID: ${profile.telegram_user_id}</div>
@@ -3321,6 +3509,16 @@ async function loadSellerProfile(){
             <input id="profileChannelId" type="text" value="${escapeHtml(profile.channel_id || '')}" placeholder="@sotuvchi_kanali yoki -1001234567890">
           </div>
           <div style="font-size:12px;color:var(--muted);margin-top:6px;">Botni kanalingizga <b>Admin</b> qilib qo‘shishni unutmang.</div>
+          <div class="uz-switch-row" style="margin-top:10px;">
+            <div>
+              <b>🔁 Reklama almashishga rozilik</b>
+              <small>Yoqilsa boshqa hamkor sotuvchilar bilan o‘zaro reklama almashishda qatnashasiz</small>
+            </div>
+            <label class="switch">
+              <input id="profileAdOptIn" type="checkbox" ${profile.ad_exchange_opt_in ? 'checked' : ''}>
+              <span class="slider"></span>
+            </label>
+          </div>
         </div>
       ` : ''}
 
@@ -3353,14 +3551,18 @@ async function loadSellerProfile(){
 
       <button class="btn-primary" id="saveProfileBtn" style="margin-top:2px;">✓ Profil ma’lumotlarini saqlash</button>
     `;
+    const staffAvBtn = document.getElementById('uploadStaffAvatarBtn');
+    if(staffAvBtn) staffAvBtn.onclick = ()=> triggerProfileAvatarUpload(()=> loadSellerProfile());
     const pPhoneEl = document.getElementById('profilePhone');
     if(pPhoneEl) pPhoneEl.oninput = formatPhoneInput;
     document.getElementById('getProfileLocation').onclick = ()=>requestLiveLocation({
-      loadingText: 'Lokatsiya olinmoqda...',
+      loadingText: 'Lokatsiya va manzil aniqlanmoqda...',
       onSuccess: (coords) => {
         document.getElementById('profileLat').value = Number(coords.latitude).toFixed(6);
         document.getElementById('profileLng').value = Number(coords.longitude).toFixed(6);
-        showToast('Lokatsiya olindi ✓');
+        const addrInp = document.getElementById('profileAddress');
+        if(addrInp && coords.address) addrInp.value = coords.address;
+        showToast('Lokatsiya va manzil joylashtirildi ✓');
       },
       onError: () => showToast('Lokatsiya uchun ruxsat bering')
     });
@@ -3375,6 +3577,9 @@ async function loadSellerProfile(){
         };
         if(document.getElementById('profileChannelId')) {
           payload.channel_id = document.getElementById('profileChannelId').value.trim();
+        }
+        if(document.getElementById('profileAdOptIn')) {
+          payload.ad_exchange_opt_in = document.getElementById('profileAdOptIn').checked;
         }
         if(document.getElementById('profileLimit')) {
           payload.daily_order_limit = Number(document.getElementById('profileLimit').value || 0);
@@ -3494,8 +3699,9 @@ async function openProductEditor(id){
     catch(e){ showToast(e.message); return; }
     p = JSON.parse(JSON.stringify(p));
   }else{
-    p = {id:null, name:'', category:'kiyim', emoji:'👗', description:'', image_url:'', variants:[{label:'', color:'', price:0, stock_qty:0}], size_guide:'', images:[]};
+    p = {id:null, name:'', category:(categories[0]?.slug || 'kiyim'), emoji:'👗', description:'', image_url:'', is_original:false, attributes:{}, variants:[{label:'', color:'', price:0, stock_qty:0}], size_guide:'', images:[]};
   }
+  p.attributes = p.attributes && typeof p.attributes === 'object' ? p.attributes : {};
   drawProductEditor(p);
   document.getElementById('overlay').classList.add('show');
   pushNav();
@@ -3524,6 +3730,8 @@ async function compressImageForUpload(file){
 function drawProductEditor(p){
   const sheetEl = document.getElementById('sheet');
   sheetEl.classList.add('uz-canvas');
+  const catSchema = typeof getClientCategorySchema === 'function' ? getClientCategorySchema(p.category) : { variantLabelTitle:'O‘lcham', variantPlaceholder:'S/M/L', namePlaceholder:'Mahsulot nomi', descPlaceholder:'Tavsif', defaultEmoji:'🛍️', fields:[] };
+  p.attributes = p.attributes && typeof p.attributes === 'object' ? p.attributes : {};
   sheetEl.innerHTML = `
     <div class="uz-co-header">
       <button type="button" id="closeSheet" aria-label="Orqaga">‹</button>
@@ -3531,36 +3739,7 @@ function drawProductEditor(p){
     </div>
     <div class="uz-co-body">
       <section class="uz-pd-card">
-        <div class="uz-sec-h">1. Asosiy ma’lumotlar</div>
-        <div class="uz-form-group">
-          <div class="uz-field">
-            <label>Mahsulot nomi</label>
-            <input type="text" id="pName" value="${escapeHtml(p.name||'')}" placeholder="Masalan: Ipak ko'ylak">
-          </div>
-          ${isAdmin ? `
-            <div class="uz-field">
-              <label>Sotuvchi</label>
-              <select id="pSeller"><option value="">Biriktirilmagan</option>${admins.filter(a=>a.role==='seller').map(a=>`<option value="${a.id}" ${p.seller_id===a.id?'selected':''}>${escapeHtml(a.full_name || String(a.telegram_user_id))}${a.orders_enabled?'':' (muzlatilgan)'}</option>`).join('')}</select>
-            </div>` : ''}
-          <div class="uz-field">
-            <label>Tavsif</label>
-            <textarea id="pDesc" placeholder="Qisqacha tavsif, mato va tarkib">${escapeHtml(p.description||'')}</textarea>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 90px;gap:8px;">
-            <div class="uz-field">
-              <label>O‘lcham jadvali (ixtiyoriy)</label>
-              <input type="text" id="pSizeGuide" value="${escapeHtml(p.size_guide||'')}" placeholder="S: 88sm, M: 92sm...">
-            </div>
-            <div class="uz-field">
-              <label>Emoji</label>
-              <input type="text" id="pEmoji" value="${escapeHtml(p.emoji||'👗')}" placeholder="👗">
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="uz-pd-card">
-        <div class="uz-sec-h">2. Kategoriya</div>
+        <div class="uz-sec-h">1. Avval kategoriyani tanlang</div>
         <div class="uz-cat-pick-grid">
           ${categories.map(c=>`
             <button type="button" class="uz-cat-pick ${p.category===c.slug?'selected':''}" data-catv="${escapeHtml(c.slug)}">
@@ -3571,7 +3750,59 @@ function drawProductEditor(p){
       </section>
 
       <section class="uz-pd-card">
-        <div class="uz-sec-h">3. Mahsulot rasmlari</div>
+        <div class="uz-sec-h">2. Asosiy ma’lumotlar (${escapeHtml(categoryLabel(p.category))})</div>
+        <div class="uz-form-group">
+          <div class="uz-field">
+            <label>Mahsulot nomi</label>
+            <input type="text" id="pName" value="${escapeHtml(p.name||'')}" placeholder="${escapeHtml(catSchema.namePlaceholder)}">
+          </div>
+          ${isAdmin ? `
+            <div class="uz-field">
+              <label>Sotuvchi</label>
+              <select id="pSeller"><option value="">Biriktirilmagan</option>${admins.filter(a=>a.role==='seller').map(a=>`<option value="${a.id}" ${p.seller_id===a.id?'selected':''}>${escapeHtml(a.full_name || String(a.telegram_user_id))}${a.orders_enabled?'':' (muzlatilgan)'}</option>`).join('')}</select>
+            </div>` : ''}
+          <div class="uz-field">
+            <label>Tavsif</label>
+            <textarea id="pDesc" placeholder="${escapeHtml(catSchema.descPlaceholder)}">${escapeHtml(p.description||'')}</textarea>
+          </div>
+          <div class="uz-switch-row">
+            <div>
+              <b>✓ ORIGINAL mahsulot</b>
+              <small>Faqat haqiqiy original tovarlarga yoqing</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="pIsOriginal" ${p.is_original ? 'checked' : ''}>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 90px;gap:8px;">
+            <div class="uz-field">
+              <label>O‘lcham jadvali (ixtiyoriy)</label>
+              <input type="text" id="pSizeGuide" value="${escapeHtml(p.size_guide||'')}" placeholder="S: 88 sm, M: 92 sm...">
+            </div>
+            <div class="uz-field">
+              <label>Emoji</label>
+              <input type="text" id="pEmoji" value="${escapeHtml(p.emoji || catSchema.defaultEmoji || '🛍️')}" placeholder="${escapeHtml(catSchema.defaultEmoji || '🛍️')}">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="uz-pd-card">
+        <div class="uz-sec-h">3. ${escapeHtml(categoryLabel(p.category))} xususiyatlari</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Ushbu maydonlar mahsulot sahifasida hamda Telegram kanal postlarida chiroyli ko‘rinadi</div>
+        <div class="uz-form-group">
+          ${(catSchema.fields || []).map(f => `
+            <div class="uz-field">
+              <label>${f.icon} ${escapeHtml(f.label)}</label>
+              <input type="text" data-attr-key="${escapeHtml(f.key)}" value="${escapeHtml(p.attributes[f.key] || '')}" placeholder="${escapeHtml(f.placeholder)}">
+            </div>
+          `).join('')}
+        </div>
+      </section>
+
+      <section class="uz-pd-card">
+        <div class="uz-sec-h">4. Mahsulot rasmlari</div>
         <div class="uz-editor-photo-box">
           <div class="uz-editor-photo-preview" id="pImagePreview">${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="">` : (p.emoji || '📸')}</div>
           <div style="flex:1;min-width:0;">
@@ -3593,15 +3824,15 @@ function drawProductEditor(p){
       </section>
 
       <section class="uz-pd-card">
-        <div class="uz-sec-h">4. Variantlar va narxlar</div>
-        <div class="variant-head"><span>${p.category==='kiyim' ? "O'lcham" : "Hajm"}</span><span>Rang</span><span>Narx</span><span>Eski narx</span><span>Soni</span><span></span></div>
+        <div class="uz-sec-h">5. Variantlar va narxlar</div>
+        <div class="variant-head"><span>${escapeHtml(catSchema.variantLabelTitle)}</span><span>Rang</span><span>Narx</span><span>Eski narx</span><span>Soni</span><span></span></div>
         <div id="variantWrap"></div>
         <button type="button" class="uz-gray-btn" id="addVariant" style="margin-top:8px;">+ Variant qo‘shish</button>
       </section>
 
       ${!editingProductId ? `
         <section class="uz-pd-card">
-          <div class="uz-sec-h">5. Kanalga avto-post</div>
+          <div class="uz-sec-h">6. Kanalga avto-post</div>
           <div class="uz-switch-row" style="margin-bottom:10px;">
             <div>
               <b>📣 Kanal / guruhga joylash</b>
@@ -3659,14 +3890,26 @@ function drawProductEditor(p){
   }
   drawVariants();
   document.getElementById('closeSheet').onclick = closeSheet;
+  function collectEditorAttrs(){
+    const out = {};
+    document.querySelectorAll('[data-attr-key]').forEach(inp => {
+      const k = inp.dataset.attrKey;
+      const v = inp.value.trim();
+      if (k && v) out[k] = v;
+    });
+    return out;
+  }
   document.querySelectorAll('[data-catv]').forEach(el=>{
     el.onclick = ()=>{
       p.name = document.getElementById('pName')?.value || p.name;
       p.image_url = document.getElementById('pImage')?.value || p.image_url;
-      p.emoji = document.getElementById('pEmoji')?.value || p.emoji;
       p.description = document.getElementById('pDesc')?.value || p.description;
       p.size_guide = document.getElementById('pSizeGuide')?.value || p.size_guide;
+      p.is_original = Boolean(document.getElementById('pIsOriginal')?.checked);
+      p.attributes = collectEditorAttrs();
       p.category = el.dataset.catv;
+      const nextSchema = typeof getClientCategorySchema === 'function' ? getClientCategorySchema(p.category) : null;
+      if (nextSchema && !editingProductId) p.emoji = nextSchema.defaultEmoji;
       drawProductEditor(p);
     };
   });
@@ -3704,6 +3947,8 @@ function drawProductEditor(p){
     p.emoji = document.getElementById('pEmoji').value.trim() || (p.category==='kiyim'?'👗':'🌹');
     p.description = document.getElementById('pDesc').value.trim();
     p.size_guide = document.getElementById('pSizeGuide').value.trim();
+    p.is_original = Boolean(document.getElementById('pIsOriginal')?.checked);
+    p.attributes = collectEditorAttrs();
     if(isAdmin) p.seller_id = document.getElementById('pSeller').value || null;
     const imagesStr = document.getElementById('pImages').value.trim();
     const newImages = imagesStr ? imagesStr.split(',').map(s=>s.trim()).filter(Boolean).map((url,i)=>({url, position:(p.images||[]).length+i})) : [];
@@ -3716,10 +3961,10 @@ function drawProductEditor(p){
       old_price: v.old_price && Number(v.old_price) > Number(v.price) ? Number(v.old_price) : null,
       stock_qty: Number(v.stock_qty || 0),
     }));
-    if(validVariants.length===0){ showToast("Kamida bitta to'liq variant kiriting (nomi va narxi)"); return; }
+    if(validVariants.length===0){ showToast("Kamida bitta to‘liq variant kiriting (nomi va narxi)"); return; }
     const publishToChannel = !editingProductId ? Boolean(document.getElementById('pPublishChannel')?.checked ?? true) : false;
     const postStyle = !editingProductId ? (document.getElementById('pPostStyle')?.value || 'sales') : 'sales';
-    const payload = {name:p.name, category:p.category, emoji:p.emoji, description:p.description, image_url:p.image_url, seller_id:p.seller_id || null, publish_to_channel: publishToChannel, post_style: postStyle, variants:validVariants};
+    const payload = {name:p.name, category:p.category, emoji:p.emoji, description:p.description, image_url:p.image_url, seller_id:p.seller_id || null, is_original: p.is_original, attributes: p.attributes, publish_to_channel: publishToChannel, post_style: postStyle, variants:validVariants};
     try{
       const saved = editingProductId
         ? await api(`/api/products/${editingProductId}`, {method:'PUT', body: JSON.stringify(payload)})
@@ -3857,7 +4102,7 @@ function bindEvents(){
     if(clr) clr.classList.toggle('show', !!searchQuery);
     if(searchQuery){
       marketTab = 'catalog';
-      renderSearchSuggest(false);
+      renderSearchSuggest(true);
     } else {
       renderSearchSuggest(true);
     }

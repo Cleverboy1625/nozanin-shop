@@ -1,4 +1,5 @@
 import { getAdminIdsFromEnv } from "./auth";
+import { parseAttributesJson } from "./category-schemas";
 import { formatMoney, generateProductPostCopy, type PostStyle, type ProductSnapshot } from "./copywriting";
 import type { AdminRow, AppEnv, StoreSettingsRow, VariantRow } from "./types";
 
@@ -277,6 +278,10 @@ export async function buildProductSnapshot(
     description: string;
     image_url: string | null;
     seller_id: string | null;
+    is_original?: boolean | number;
+    is_cheapest_in_category?: boolean;
+    attributes?: Record<string, string>;
+    attributes_json?: string | null;
     variants: VariantRow[];
   },
   actorTelegramId?: number | null,
@@ -293,6 +298,7 @@ export async function buildProductSnapshot(
     if (seller?.phone) phone = seller.phone;
   }
   const chatIds = await resolveProductChatTargets(env, product.seller_id, actorTelegramId);
+  const attrs = product.attributes || parseAttributesJson(product.attributes_json);
   return {
     id: product.id,
     name: product.name,
@@ -300,7 +306,7 @@ export async function buildProductSnapshot(
     emoji: product.emoji || "🛍",
     description: product.description || "",
     image_url: product.image_url,
-    store_name: store?.store_name || "Mahliyo",
+    store_name: store?.store_name || "Saroy Savdo",
     seller_name: sellerName,
     bot_username: (store?.telegram_username || "").trim(),
     city: store?.city || "Toshkent",
@@ -308,6 +314,9 @@ export async function buildProductSnapshot(
     phone,
     post_style: postStyle,
     chat_ids: chatIds,
+    is_original: Boolean(product.is_original),
+    is_cheapest_in_category: Boolean(product.is_cheapest_in_category),
+    attributes: attrs,
     variants: product.variants.map((v) => ({
       label: v.label,
       color: v.color,
@@ -507,7 +516,7 @@ export async function buildDailyReport(env: AppEnv, dayStr?: string) {
   if (top.length) {
     top.forEach(([name, qty], idx) => lines.push(`${idx + 1}. ${name} — ${qty} dona`));
   } else {
-    lines.push("Bugun sotuv bo'lmadi");
+    lines.push("Bugun sotuv bo‘lmadi");
   }
 
   return {

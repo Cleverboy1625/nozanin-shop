@@ -249,6 +249,24 @@ productsRoutes.post("/:productId/publish", async (c) => {
   return c.json(result);
 });
 
+async function hasUserReceivedProduct(db: D1Database, telegramUserId: number, productId: string): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT o.id
+       FROM orders o
+       JOIN order_items oi ON oi.order_id = o.id
+       LEFT JOIN variants v ON v.id = oi.variant_id
+       JOIN products p ON p.id = ?
+       WHERE o.telegram_user_id = ?
+         AND o.status = 'yetkazildi'
+         AND (v.product_id = p.id OR LOWER(oi.product_name) = LOWER(p.name))
+       LIMIT 1`,
+    )
+    .bind(productId, telegramUserId)
+    .first<{ id: string }>();
+  return Boolean(row);
+}
+
 productsRoutes.get("/:productId", async (c) => {
   const productId = c.req.param("productId");
   const prod = await c.env.DB.prepare("SELECT * FROM products WHERE id = ?").bind(productId).first<ProductRow>();
@@ -263,7 +281,7 @@ productsRoutes.get("/:productId", async (c) => {
       .run();
   }
 
-  const [hydratedList, imagesRes, guideRow, reviewsRes, viewsRow, cartRow] = await Promise.all([
+  const [hydratedList, imagesRes, guideRow, reviewsRes, viewsRow, cartRow, canReview] = await Promise.all([
     hydrateProducts(c.env.DB, [prod], user?.id ?? null),
     c.env.DB.prepare("SELECT id, url, position FROM product_images WHERE product_id = ? ORDER BY position ASC")
       .bind(productId)
@@ -284,6 +302,7 @@ productsRoutes.get("/:productId", async (c) => {
     )
       .bind(productId)
       .first<{ cnt: number }>(),
+    user ? hasUserReceivedProduct(c.env.DB, user.id, productId) : Promise.resolve(false),
   ]);
 
   return c.json({
@@ -293,6 +312,10 @@ productsRoutes.get("/:productId", async (c) => {
     reviews: reviewsRes.results || [],
     views_count: Number(viewsRow?.cnt || 0),
     in_cart_count: Number(cartRow?.cnt || 0),
+    can_review: canReview,
+    review_block_reason: canReview
+      ? null
+      : "Izoh va baho qoldirish uchun ushbu mahsulotni xarid qilib, qabul qilib olgan bo‘lishingiz kerak.",
   });
 });
 
@@ -336,9 +359,17 @@ productsRoutes.post("/:productId/reviews", async (c) => {
   const prod = await c.env.DB.prepare("SELECT id FROM products WHERE id = ?").bind(productId).first();
   if (!prod) return c.json({ detail: "Mahsulot topilmadi" }, 404);
 
+  const purchased = await hasUserReceivedProduct(c.env.DB, user.id, productId);
+  if (!purchased) {
+    return c.json(
+      { detail: "Izoh faqat mahsulotni xarid qilib, qabul qilib olgandan so‘ng yozilishi mumkin" },
+      403,
+    );
+  }
+
   const body = (await c.req.json().catch(() => ({}))) as { author_name?: string; text?: string };
   const text = String(body.text || "").trim();
-  if (!text) return c.json({ detail: "Sharh matnini kiriting" }, 422);
+  if (!text) return c.json({ detail: "Izoh matnini kiriting" }, 422);
   const authorName = (body.author_name || user.first_name || `Foydalanuvchi ${user.id}`).trim();
 
   const existing = await c.env.DB.prepare(
@@ -388,6 +419,8 @@ interface ProductBody {
   description?: string;
   image_url?: string | null;
   seller_id?: string | null;
+  is_original?: boolean;
+  attributes?: Record<string, string> | null;
   publish_to_channel?: boolean;
   post_style?: string;
   variants?: Array<{
@@ -432,11 +465,16 @@ productsRoutes.post("", async (c) => {
   const emoji = (body.emoji || "👗").trim() || "👗";
   const description = (body.description || "").trim();
   const imageUrl = body.image_url?.trim() || null;
+  const isOriginal = body.is_original ? 1 : 0;
+  const attrsJson =
+    body.attributes && typeof body.attributes === "object" && !Array.isArray(body.attributes)
+      ? JSON.stringify(body.attributes)
+      : null;
 
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      "INSERT INTO products (id, name, category, emoji, description, image_url, seller_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).bind(productId, name, category, emoji, description, imageUrl, sellerId),
+      "INSERT INTO products (id, name, category, emoji, description, image_url, seller_id, is_original, attributes_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(productId, name, category, emoji, description, imageUrl, sellerId, isOriginal, attrsJson),
   ];
 
   for (const v of body.variants) {
@@ -500,10 +538,18 @@ productsRoutes.put("/:productId", async (c) => {
     sellerId = body.seller_id || null;
   }
 
+  const nextIsOriginal = body.is_original !== undefined ? (body.is_original ? 1 : 0) : prod.is_original ? 1 : 0;
+  const nextAttrsJson =
+    body.attributes !== undefined
+      ? body.attributes && typeof body.attributes === "object" && !Array.isArray(body.attributes)
+        ? JSON.stringify(body.attributes)
+        : null
+      : (prod.attributes_json ?? null);
+
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      "UPDATE products SET name = ?, category = ?, emoji = ?, description = ?, image_url = ?, seller_id = ? WHERE id = ?",
-    ).bind(name, category, (body.emoji || "👗").trim(), (body.description || "").trim(), body.image_url?.trim() || null, sellerId, productId),
+      "UPDATE products SET name = ?, category = ?, emoji = ?, description = ?, image_url = ?, seller_id = ?, is_original = ?, attributes_json = ? WHERE id = ?",
+    ).bind(name, category, (body.emoji || "👗").trim(), (body.description || "").trim(), body.image_url?.trim() || null, sellerId, nextIsOriginal, nextAttrsJson, productId),
     c.env.DB.prepare(
       "UPDATE order_items SET variant_id = NULL WHERE variant_id IN (SELECT id FROM variants WHERE product_id = ?)",
     ).bind(productId),

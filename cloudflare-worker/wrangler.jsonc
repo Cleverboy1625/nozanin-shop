@@ -24,8 +24,7 @@
       "migrations_dir": "migrations"
     }
   ],
-  // Optional R2 bucket (uncomment after enabling R2 in Cloudflare Dashboard; D1 stores uploads automatically until then)
-  // "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "nozanin-images" }],
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "nozanin-images" }],
   "triggers": {
     "crons": [
       "*/30 * * * *",

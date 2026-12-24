@@ -216,7 +216,7 @@ describe("Cloudflare Worker E2E QA (D1 + R2 + Telegram Webhook + Copywriting)", 
       })
     ).json()) as { caption: string; targets: string[] };
     expect(prevSales.caption).toContain("-20%");
-    expect(prevSales.caption).toContain("60 000 so'm");
+    expect(prevSales.caption).toContain("60 000 so‘m");
     expect(prevSales.targets).toContain("@sotuvchi_kanali");
 
     const prevPrem = (await (
@@ -349,15 +349,15 @@ describe("Cloudflare Worker E2E QA (D1 + R2 + Telegram Webhook + Copywriting)", 
     });
     await sendUpdate({
       update_id: 4,
-      callback_query: { id: "cb1", from: { id: SUPERADMIN_ID }, message: { message_id: 3, chat: { id: SUPERADMIN_ID, type: "private" } }, data: "newprod:skip_photo" },
+      callback_query: { id: "cb0", from: { id: SUPERADMIN_ID }, message: { message_id: 3, chat: { id: SUPERADMIN_ID, type: "private" } }, data: "newprod:cat:parfyum" },
     });
     await sendUpdate({
       update_id: 5,
-      message: { message_id: 5, from: { id: SUPERADMIN_ID }, chat: { id: SUPERADMIN_ID, type: "private" }, text: "Cloudflare Atir" },
+      callback_query: { id: "cb1", from: { id: SUPERADMIN_ID }, message: { message_id: 4, chat: { id: SUPERADMIN_ID, type: "private" } }, data: "newprod:skip_photo" },
     });
     await sendUpdate({
       update_id: 6,
-      callback_query: { id: "cb2", from: { id: SUPERADMIN_ID }, message: { message_id: 5, chat: { id: SUPERADMIN_ID, type: "private" } }, data: "newprod:cat:parfyum" },
+      message: { message_id: 6, from: { id: SUPERADMIN_ID, first_name: "Admin" }, chat: { id: SUPERADMIN_ID, type: "private" }, text: "Cloudflare Atir" },
     });
     await sendUpdate({
       update_id: 7,
@@ -454,5 +454,353 @@ describe("Cloudflare Worker E2E QA (D1 + R2 + Telegram Webhook + Copywriting)", 
     };
     expect(meRestored.is_frozen).toBe(false);
     expect(meRestored.is_seller).toBe(true);
+  });
+
+  it("manages per-seller ads, opt-in consent, never self-advertises, and allows admin global cross-exchange", async () => {
+    const adminH = await authHeaders(SUPERADMIN_ID, "Admin");
+    const SELLER_A_TG = 880001;
+    const SELLER_B_TG = 880002;
+    const SELLER_C_TG = 880003;
+
+    // Add 3 sellers with distinct Telegram channels: A & B opt-in, C opts out
+    const sARes = await callWorker("https://shop.test/api/admins", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({
+        telegram_user_id: SELLER_A_TG,
+        full_name: "Alpha Shop",
+        role: "seller",
+        channel_id: "@alpha_shop_uz",
+        ad_exchange_opt_in: true,
+      }),
+    });
+    expect(sARes.status).toBe(201);
+    const sA = (await sARes.json()) as { id: string; ad_exchange_opt_in: boolean };
+    expect(sA.ad_exchange_opt_in).toBe(true);
+
+    const sBRes = await callWorker("https://shop.test/api/admins", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({
+        telegram_user_id: SELLER_B_TG,
+        full_name: "Beta Style",
+        role: "seller",
+        channel_id: "@beta_style_uz",
+        ad_exchange_opt_in: true,
+      }),
+    });
+    expect(sBRes.status).toBe(201);
+    const sB = (await sBRes.json()) as { id: string };
+
+    const sCRes = await callWorker("https://shop.test/api/admins", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({
+        telegram_user_id: SELLER_C_TG,
+        full_name: "Gamma Boutique",
+        role: "seller",
+        channel_id: "@gamma_boutique_uz",
+        ad_exchange_opt_in: false,
+      }),
+    });
+    expect(sCRes.status).toBe(201);
+    const sC = (await sCRes.json()) as { id: string; ad_exchange_opt_in: boolean };
+    expect(sC.ad_exchange_opt_in).toBe(false);
+
+    // Admin creates ads for Seller A, Seller B, and Seller C
+    const adARes = await callWorker("https://shop.test/api/ads", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({
+        seller_id: sA.id,
+        title: "Alpha -40% Aksiya",
+        body_text: "Eng sifatli kiyimlar 1 kunda yetkazib beriladi!",
+        cta_text: "🛍 Alpha Do‘koni",
+      }),
+    });
+    expect(adARes.status).toBe(201);
+    const adA = (await adARes.json()) as { id: string };
+
+    const adBRes = await callWorker("https://shop.test/api/ads", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({
+        seller_id: sB.id,
+        title: "Beta Yangi Parfyum",
+        body_text: "Original iforlar olganda naqd to‘lov bilan!",
+      }),
+    });
+    expect(adBRes.status).toBe(201);
+    const adB = (await adBRes.json()) as { id: string };
+
+    const adCRes = await callWorker("https://shop.test/api/ads", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({
+        seller_id: sC.id,
+        title: "Gamma Premium Sumkalar",
+        body_text: "Cheklangan kolleksiya!",
+      }),
+    });
+    expect(adCRes.status).toBe(201);
+
+    // 1) Opt-in mode: ONLY consenting A & B exchange ads, C is strictly skipped, NEVER self-ad
+    const optInPlanRes = await callWorker("https://shop.test/api/ads/exchange/plan", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({ mode: "opt_in" }),
+    });
+    expect(optInPlanRes.status).toBe(200);
+    const optInPlan = (await optInPlanRes.json()) as {
+      deliveries: Array<{ ad_id: string; source_seller_id: string; target_seller_id: string; target_chat_id: string }>;
+      skipped: Array<{ seller_id: string }>;
+    };
+    const targetsInOptIn = optInPlan.deliveries.map((d) => d.target_seller_id);
+    expect(targetsInOptIn).toContain(sA.id);
+    expect(targetsInOptIn).toContain(sB.id);
+    expect(targetsInOptIn).not.toContain(sC.id);
+    for (const d of optInPlan.deliveries) {
+      expect(d.source_seller_id).not.toBe(d.target_seller_id);
+    }
+    const toA = optInPlan.deliveries.find((d) => d.target_seller_id === sA.id)!;
+    const toB = optInPlan.deliveries.find((d) => d.target_seller_id === sB.id)!;
+    expect(toA.ad_id).toBe(adB.id);
+    expect(toB.ad_id).toBe(adA.id);
+
+    // 2) Single-ad cross-broadcast in `all` mode: adA goes to B and C, NEVER to A!
+    const singleAllRes = await callWorker("https://shop.test/api/ads/exchange/plan", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({ mode: "all", ad_id: adA.id }),
+    });
+    expect(singleAllRes.status).toBe(200);
+    const singleAll = (await singleAllRes.json()) as {
+      deliveries: Array<{ ad_id: string; source_seller_id: string; target_seller_id: string; target_chat_id: string }>;
+    };
+    const singleTargets = singleAll.deliveries.map((d) => d.target_seller_id);
+    expect(singleTargets).not.toContain(sA.id);
+    expect(singleTargets).toContain(sB.id);
+    expect(singleTargets).toContain(sC.id);
+    for (const d of singleAll.deliveries) {
+      expect(d.ad_id).toBe(adA.id);
+      expect(d.source_seller_id).not.toBe(d.target_seller_id);
+    }
+
+    // 3) Admin global `all` round-robin includes ALL 3 sellers A, B, C without any self-ad
+    const allPlanRes = await callWorker("https://shop.test/api/ads/exchange/plan", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({ mode: "all" }),
+    });
+    expect(allPlanRes.status).toBe(200);
+    const allPlan = (await allPlanRes.json()) as {
+      deliveries: Array<{ source_seller_id: string; target_seller_id: string }>;
+    };
+    const allTargets = allPlan.deliveries.map((d) => d.target_seller_id);
+    expect(allTargets).toContain(sA.id);
+    expect(allTargets).toContain(sB.id);
+    expect(allTargets).toContain(sC.id);
+    for (const d of allPlan.deliveries) {
+      expect(d.source_seller_id).not.toBe(d.target_seller_id);
+    }
+
+    // 4) Seller C can toggle their own consent, but gets 403 trying to toggle Seller A's consent
+    const sellerCH = await authHeaders(SELLER_C_TG, "Gamma");
+    const selfToggle = await callWorker(`https://shop.test/api/ads/sellers/${sC.id}/consent`, {
+      method: "PATCH",
+      headers: sellerCH,
+      body: JSON.stringify({ ad_exchange_opt_in: true }),
+    });
+    expect(selfToggle.status).toBe(200);
+    const forbiddenToggle = await callWorker(`https://shop.test/api/ads/sellers/${sA.id}/consent`, {
+      method: "PATCH",
+      headers: sellerCH,
+      body: JSON.stringify({ ad_exchange_opt_in: false }),
+    });
+    expect(forbiddenToggle.status).toBe(403);
+
+    // 5) Admin can edit and delete an ad
+    const editRes = await callWorker(`https://shop.test/api/ads/${adA.id}`, {
+      method: "PATCH",
+      headers: adminH,
+      body: JSON.stringify({ title: "Alpha -50% Yangi", is_active: false }),
+    });
+    expect(editRes.status).toBe(200);
+    const edited = (await editRes.json()) as { title: string; is_active: boolean };
+    expect(edited.title).toBe("Alpha -50% Yangi");
+    expect(edited.is_active).toBe(false);
+
+    const delRes = await callWorker(`https://shop.test/api/ads/${adA.id}`, {
+      method: "DELETE",
+      headers: adminH,
+    });
+    expect(delRes.status).toBe(200);
+  });
+
+  it("supports payment_method, typo-tolerant fuzzy search, verified-purchase-only reviews, seller storefront, in-app chat, avatar upload, smart badges & category attributes", async () => {
+    const adminH = await authHeaders(SUPERADMIN_ID, "Admin");
+    const buyerH = await authHeaders(CUSTOMER_ID, "Aziza");
+    const sellerH = await authHeaders(SELLER_ID, "Seller");
+
+    // Get existing seller record
+    const staffList = (await (await callWorker("https://shop.test/api/admins", { headers: adminH })).json()) as Array<{
+      id: string;
+      telegram_user_id: number;
+    }>;
+    const sellerRow = staffList.find((s) => s.telegram_user_id === SELLER_ID)!;
+    expect(sellerRow).toBeDefined();
+
+    // 1) Create product with category attributes & is_original = true
+    const prodRes = await callWorker("https://shop.test/api/products", {
+      method: "POST",
+      headers: adminH,
+      body: JSON.stringify({
+        name: "Krossovka Ultra Runner",
+        category: "poyabzal",
+        emoji: "👟",
+        description: "Yengil sport krossovka",
+        seller_id: sellerRow.id,
+        is_original: true,
+        attributes: { brend: "Sado", material: "Nafas oluvchi to‘r", taglik: "EVA" },
+        publish_to_channel: false,
+        variants: [{ label: "42", color: "Oq", price: 150000, stock_qty: 10 }],
+      }),
+    });
+    expect(prodRes.status).toBe(200);
+    const createdProd = (await prodRes.json()) as {
+      id: string;
+      is_original: boolean;
+      is_new: boolean;
+      is_cheapest_in_category: boolean;
+      attributes: Record<string, string>;
+      variants: Array<{ id: string }>;
+    };
+    expect(createdProd.is_original).toBe(true);
+    expect(createdProd.is_new).toBe(true);
+    expect(createdProd.is_cheapest_in_category).toBe(true);
+    expect(createdProd.attributes.brend).toBe("Sado");
+
+    // 2) Typo-tolerant fuzzy search ("krasofka" / Cyrillic "кроссовка" -> finds "Krossovka Ultra Runner")
+    const fuzzyLat = (await (await callWorker("https://shop.test/api/search/products?q=krasofka")).json()) as Array<{
+      id: string;
+      name: string;
+    }>;
+    expect(fuzzyLat.some((p) => p.id === createdProd.id)).toBe(true);
+
+    const fuzzyCyr = (await (await callWorker("https://shop.test/api/search/products?q=" + encodeURIComponent("кроссовка"))).json()) as Array<{
+      id: string;
+    }>;
+    expect(fuzzyCyr.some((p) => p.id === createdProd.id)).toBe(true);
+
+    // 3) Verified-purchase-only reviews: BEFORE receiving product -> 403!
+    const blockedRev = await callWorker(`https://shop.test/api/products/${createdProd.id}/reviews`, {
+      method: "POST",
+      headers: buyerH,
+      body: JSON.stringify({ text: "Hali olmasdan yozdim" }),
+    });
+    expect(blockedRev.status).toBe(403);
+
+    // 4) Place order with custom payment_method = 'karta' and mark delivered -> now review succeeds!
+    const ordRes = await callWorker("https://shop.test/api/orders", {
+      method: "POST",
+      headers: buyerH,
+      body: JSON.stringify({
+        customer_name: "Aziza",
+        customer_phone: "+998901112233",
+        customer_address: "Toshkent, Chilonzor",
+        delivery_date: "2026-12-25",
+        payment_method: "karta",
+        items: [{ variant_id: createdProd.variants[0].id, qty: 1 }],
+      }),
+    });
+    expect(ordRes.status).toBe(200);
+    const ord = (await ordRes.json()) as { id: string; payment_method: string };
+    expect(ord.payment_method).toBe("karta");
+
+    await callWorker(`https://shop.test/api/orders/${ord.id}/status`, {
+      method: "PATCH",
+      headers: adminH,
+      body: JSON.stringify({ status: "yetkazildi" }),
+    });
+
+    const prodDetailAfter = (await (
+      await callWorker(`https://shop.test/api/products/${createdProd.id}`, { headers: buyerH })
+    ).json()) as { can_review: boolean };
+    expect(prodDetailAfter.can_review).toBe(true);
+
+    const okRev = await callWorker(`https://shop.test/api/products/${createdProd.id}/reviews`, {
+      method: "POST",
+      headers: buyerH,
+      body: JSON.stringify({ text: "Juda yengil va sifatli ekan!" }),
+    });
+    expect(okRev.status).toBe(201);
+
+    // 5) Seller Storefront shows ONLY that seller's products
+    const sfRes = await callWorker(`https://shop.test/api/chat/sellers/${sellerRow.id}`);
+    expect(sfRes.status).toBe(200);
+    const sf = (await sfRes.json()) as { seller: { id: string }; products: Array<{ id: string; seller_id: string }> };
+    expect(sf.seller.id).toBe(sellerRow.id);
+    expect(sf.products.some((p) => p.id === createdProd.id)).toBe(true);
+    for (const p of sf.products) expect(p.seller_id).toBe(sellerRow.id);
+
+    // 6) In-app Buyer <-> Seller Chat: buyer asks, seller sees thread & replies inside app
+    const openChat = await callWorker("https://shop.test/api/chat/threads", {
+      method: "POST",
+      headers: buyerH,
+      body: JSON.stringify({ seller_id: sellerRow.id, product_id: createdProd.id, text: "43 o‘lchami bormi?" }),
+    });
+    expect(openChat.status).toBe(200);
+    const chatData = (await openChat.json()) as { thread: { id: string } };
+
+    const sellerThreads = (await (
+      await callWorker("https://shop.test/api/chat/threads?scope=seller", { headers: sellerH })
+    ).json()) as { threads: Array<{ id: string; unread: number }> };
+    expect(sellerThreads.threads.some((t) => t.id === chatData.thread.id)).toBe(true);
+
+    const sellerReply = await callWorker(`https://shop.test/api/chat/threads/${chatData.thread.id}/messages`, {
+      method: "POST",
+      headers: sellerH,
+      body: JSON.stringify({ text: "Ha, ertaga keladi!" }),
+    });
+    expect(sellerReply.status).toBe(201);
+
+    const history = (await (
+      await callWorker(`https://shop.test/api/chat/threads/${chatData.thread.id}/messages`, { headers: buyerH })
+    ).json()) as { messages: Array<{ sender_role: string; text: string }> };
+    expect(history.messages.length).toBe(2);
+    expect(history.messages[0].sender_role).toBe("buyer");
+    expect(history.messages[1].sender_role).toBe("seller");
+
+    // 7) Profile avatar upload (Buyer)
+    const fd = new FormData();
+    fd.append("file", new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" }), "me.jpg");
+    const avHeaders = await authHeaders(CUSTOMER_ID, "Aziza");
+    delete avHeaders["Content-Type"];
+    const avRes = await callWorker("https://shop.test/api/users/me/avatar", {
+      method: "POST",
+      headers: avHeaders,
+      body: fd,
+    });
+    expect(avRes.status).toBe(200);
+    const avJson = (await avRes.json()) as { avatar_url: string };
+    expect(avJson.avatar_url.startsWith("/product-images/avatar_")).toBe(true);
+  });
+
+  it("enforces zero-cost API rate limiting (429) and security headers", async () => {
+    const spamIp = "203.0.113.77";
+    let lastStatus = 0;
+    let lastHeaders: Headers | null = null;
+    for (let i = 0; i < 14; i++) {
+      const res = await callWorker("https://shop.test/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": spamIp },
+        body: JSON.stringify({}),
+      });
+      lastStatus = res.status;
+      lastHeaders = res.headers;
+    }
+    expect(lastStatus).toBe(429);
+    expect(lastHeaders?.get("Retry-After")).toBeTruthy();
+    expect(lastHeaders?.get("X-Content-Type-Options")).toBe("nosniff");
   });
 });
